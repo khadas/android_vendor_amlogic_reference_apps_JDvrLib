@@ -672,6 +672,88 @@ public class JDvrFile {
         }
         return ret;
     }
+    public int write2(byte[] buffer, int offset, int size, long pts, boolean is_iframe) throws IOException {
+        if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
+        final long curTs = SystemClock.elapsedRealtime();
+        final long diff1 = (pts - mPtsOfLastWriteIndex)/90;     // in ms
+        final long diff2 = curTs - mTimestampOfLastWriteIndex;  // in ms
+        final long timeElapsed = ((diff1>0 && diff1<3000) || (diff2>3000 && diff1>=0) ? diff1 : diff2);
+
+        // 1. Add a segment if necessary
+        {
+            JDvrSegment lastSegment = null;
+            final boolean cond1 = (mSegments.size() == 0);
+            boolean cond2 = false;
+            if (!cond1) {
+                lastSegment = getLastSegment();
+                cond2 = (lastSegment.size() + size > JDvrSegment.getMaxSegmentSize());
+            }
+            if (cond1 || cond2) {
+                if (lastSegment != null) {
+                    // write last index
+                    final String line = String.format(Locale.US,"{\"time\":%d, \"offset\":%d, \"pts\":%d}\n",
+                            lastSegment.duration()+timeElapsed,lastSegment.size(),pts);
+                    lastSegment.writeIndex(line.getBytes(), line.length());
+                    mTimestampOfLastWriteIndex = curTs;
+                    mPtsOfLastWriteIndex = pts;
+                    updateStatFile();
+                    updateListFile();
+                }
+                addSegment();
+                if (cond1) {
+                    mTimestampOfOrigin = curTs;
+                    Log.d(TAG,"Origin timestamp is " + mTimestampOfOrigin);
+                }
+            }
+        }
+        // 2. Remove a segment if necessary
+        {
+            final boolean cond1 = (size()+size > mLimitSize);
+            final boolean cond2 = ((duration()+curTs-mTimestampOfLastWriteIndex)/1000 >= mLimitSeconds);
+            final boolean cond3 = isTimeshift();
+            final boolean cond4 = (mSegments.size()>1);
+            if ((cond1 || cond2) && cond3 && cond4) {
+                removeSegment(getFirstSegmentId());
+            }
+        }
+        JDvrSegment currSegment = getLastSegment();
+        // 3. Update index file if necessary
+        final long newSize = size() + size;
+        {
+            final boolean cond1 = (currSegment.size() == 0);
+            final long timeOffsetOfSegment = cond1 ? 0 : currSegment.duration()+timeElapsed;
+            final long timeOffsetFromOrigin = currSegment.getStartTime()+timeOffsetOfSegment;
+            final boolean cond2 = mPidHasChanged;
+            if (cond1 || cond2) {
+                final String streamStr = mCurrentRecordingStreams.stream().map(Object::toString).collect(Collectors.joining(","));
+                final String line = String.format(Locale.US,
+                        "{\"time\":%d, \"time_offset_from_origin\":%d, \"id\":%d, \"nb_pids\":%d, \"pids\":[%s]}\n",
+                        timeOffsetOfSegment,timeOffsetFromOrigin,currSegment.id(),mCurrentRecordingStreams.size(),streamStr);
+                currSegment.writeIndex(line.getBytes(),line.length());
+                mPidHasChanged = false;
+            }
+            final boolean cond3 = (newSize <= mLimitSize);
+            final boolean cond4 = is_iframe;
+            if (cond1 || (cond3 && cond4)) {
+                final String line = String.format(Locale.US,"{\"time\":%d, \"offset\":%d, \"pts\":%d, \"iframe_size\":%d}\n",
+                        timeOffsetOfSegment,currSegment.size(),pts,(is_iframe?size:0));
+                currSegment.writeIndex(line.getBytes(), line.length());
+                mTimestampOfLastWriteIndex = curTs;
+                mPtsOfLastWriteIndex = pts;
+                updateStatFile();
+                updateListFile();
+            }
+        }
+        // 4. Write data to TS file
+        int ret = 0;
+        {
+            final boolean cond1 = (newSize <= mLimitSize);
+            if (cond1) {
+                ret = currSegment.write(buffer, offset, size);
+            }
+        }
+        return ret;
+    }
     public int read(byte[] buffer, int offset, int size) {
         if (mType < 2) { throw new RuntimeException("Cannot do this under Recording situation"); }
         JDvrSegment seg = mSegments.stream().filter(s -> (s.id() == mSegmentIdBeingRead)).findFirst().orElse(null);
@@ -768,14 +850,14 @@ public class JDvrFile {
         Long newSegmentPlayingTime = currSeg.findPtsFrom(mLastPts,refTime);
         if (newSegmentPlayingTime != null) {
             mPlayingTime = currSeg.getStartTime() + newSegmentPlayingTime;
-            //Log.d(TAG,"Finding PTS1 "+mLastPts+" from seg#"+currSeg.id()+"+off:"+segmentTimeOffset+"ms returns segmentPlayingTime:"+newSegmentPlayingTime+"ms PlayingTime:"+mPlayingTime+"ms");
+            //Log.d(TAG,"Finding PTS1 "+mLastPts+" from seg#"+currSeg.id()+"+off:"+refTime+"ms returns segmentPlayingTime:"+newSegmentPlayingTime+"ms PlayingTime:"+mPlayingTime+"ms");
         } else if (nextIdx<mSegments.size()) {
             final JDvrSegment nextSeg = mSegments.get(nextIdx);
             // Continue to search pts in next index file.
             newSegmentPlayingTime = nextSeg.findPtsFrom(mLastPts,0L);
             if (newSegmentPlayingTime != null) {
                 mPlayingTime = nextSeg.getStartTime() + newSegmentPlayingTime;
-                //Log.d(TAG,"Finding PTS2 "+mLastPts+" from seg#"+nextSeg.id()+"+off:"+segmentTimeOffset+"ms returns segmentPlayingTime:"+newSegmentPlayingTime+"ms PlayingTime:"+mPlayingTime+"ms");
+                //Log.d(TAG,"Finding PTS2 "+mLastPts+" from seg#"+nextSeg.id()+"+off:"+refTime+"ms returns segmentPlayingTime:"+newSegmentPlayingTime+"ms PlayingTime:"+mPlayingTime+"ms");
             }
         }
         if (newSegmentPlayingTime == null) {
@@ -803,6 +885,28 @@ public class JDvrFile {
         mCurrentRecordingStreams = newStreamArray.stream().distinct().collect(Collectors.toCollection(ArrayList::new));
         mPidHasChanged = true;
         return true;
+    }
+    public int getIFrameSizeAt(int ms) {
+        if (mType < 2) { throw new RuntimeException("Cannot do this under Recording situation"); }
+        JDvrSegment ref = new JDvrSegment("",-1, 2, 0);
+        ref.setStartTime(ms);
+        int i = Collections.binarySearch(mSegments,ref,mStartTimeCmp);
+        if (i >= mSegments.size()) {
+            Log.w(TAG,"seek: input ms "+ms+" is invalid");
+            return 0;
+        } else if (i < 0) {
+            i = -(i+2);
+            if (i == -1) {
+                i=0;
+            }
+        }
+        JDvrSegment segment = mSegments.get(i);
+        final long timeOffset = ms - segment.getStartTime();
+        if (timeOffset < 0) {
+            Log.w(TAG,"seek: timeOffset "+timeOffset+" is invalid");
+            return 0;
+        }
+        return segment.getIFrameSizeOf(timeOffset);
     }
     private boolean updateStatFile() throws IOException {
         if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }

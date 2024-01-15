@@ -22,6 +22,7 @@ import com.droidlogic.jdvrlib.JDvrCommon.*;
 import com.droidlogic.jdvrlib.OnJDvrRecorderEventListener.JDvrRecorderEvent;
 
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -195,7 +196,9 @@ public class JDvrRecorder {
     private final Object mOnJDvrRecorderEventLock = new Object();
     private final Handler mRecordingHandler;
     private JDvrFile mJDvrFile;
-    private TsRecordEvent mLastEvent = null;
+    private TsRecordEvent mBeginPosEvent = null;
+    private long mTotalEvtReceived = 0;
+    private long mTotalEvtWritten = 0;
 
     // Callbacks
     private final Handler.Callback mRecordingCallback = message -> {
@@ -242,12 +245,11 @@ public class JDvrRecorder {
             for (FilterEvent event : filterEvents) {
                 if (event instanceof TsRecordEvent) {
                     TsRecordEvent recordEvent = (TsRecordEvent) event;
-                    if (recordEvent.getPts() >= 0) {
-                        mSession.mTimestampOfLastDataReception = SystemClock.elapsedRealtime();
-                        mSession.mTimestampForStreamOffReference = mSession.mTimestampOfLastDataReception;
-                        mSession.mTsDataToProcess.add(recordEvent);
-                        //Log.d(TAG,"pts:"+recordEvent.getPts());
-                    }
+                    mSession.mTimestampOfLastDataReception = SystemClock.elapsedRealtime();
+                    mSession.mTimestampForStreamOffReference = mSession.mTimestampOfLastDataReception;
+                    mSession.mTsDataToProcess.add(recordEvent);
+                    mTotalEvtReceived += 1;
+                    //Log.d(TAG,"TsRecordEvent pid:"+recordEvent.getPacketId()+", offset:"+recordEvent.getDataLength()+", pts:"+recordEvent.getPts()+", sc:"+String.format("0x%08x",recordEvent.getScIndexMask()));
                 }
             }
         }
@@ -414,7 +416,7 @@ public class JDvrRecorder {
             mSession.mControllerToStart = false;
         }
         try {
-            processComingRecorderData();
+            processComingRecorderData2();
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             e.printStackTrace();
@@ -447,7 +449,7 @@ public class JDvrRecorder {
             return;
         }
         try {
-            processComingRecorderData();
+            processComingRecorderData2();
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             e.printStackTrace();
@@ -494,15 +496,16 @@ public class JDvrRecorder {
     private void handlingPausedState() {
         final int size = mSession.mTsDataToProcess.size();
         if (size > 0) {
-            if (mLastEvent == null) {
-                mLastEvent = mSession.mTsDataToProcess.get(0);
+            if (mBeginPosEvent == null) {
+                mBeginPosEvent = mSession.mTsDataToProcess.get(0);
             }
-            TsRecordEvent lastEvent = mSession.mTsDataToProcess.get(size-1);
-            final int len = (int)(lastEvent.getDataLength() - mLastEvent.getDataLength());
-            mLastEvent = lastEvent;
+            TsRecordEvent endPosEvent = mSession.mTsDataToProcess.get(size-1);
+            final int len = (int)(endPosEvent.getDataLength() - mBeginPosEvent.getDataLength());
+            mBeginPosEvent = endPosEvent;
             if (len > 0) {
                 byte[] buffer = new byte[len];
                 mDvrRecorder.write(buffer, 0, len);
+                mTotalEvtWritten += size;
                 // In Paused state, it just discards coming data, so there is no further handling of the data
             }
         }
@@ -650,20 +653,34 @@ public class JDvrRecorder {
                     Log.e(TAG, "Failed to openFilter");
                     return;
                 }
-                int flags = RecordSettings.TS_INDEX_FIRST_PACKET;
+                int flags = 0;
+                int flags2 = 0;
                 if (cond5) {
                     if (stream.type == JDvrStreamType.STREAM_TYPE_VIDEO) {
-                        // Comment it out for MPT_INDEX_VIDEO is not actually used in tunerhal
-                        //flags |= RecordSettings.MPT_INDEX_VIDEO;
+                        flags |= RecordSettings.TS_INDEX_PAYLOAD_UNIT_START_INDICATOR;
+                        if (stream.format == JDvrVideoFormat.VIDEO_FORMAT_MPEG2 || stream.format == JDvrVideoFormat.VIDEO_FORMAT_MPEG1) {
+                            flags2 |= RecordSettings.SC_INDEX_I_FRAME;
+                        } else if (stream.format == JDvrVideoFormat.VIDEO_FORMAT_H264) {
+                            flags2 |= RecordSettings.SC_INDEX_I_SLICE;
+                        } else if (stream.format == JDvrVideoFormat.VIDEO_FORMAT_HEVC) {
+                            flags2 |= RecordSettings.SC_HEVC_INDEX_SLICE_IDR_W_RADL | RecordSettings.SC_HEVC_INDEX_SLICE_TRAIL_CRA;
+                        }
                     } else if (stream.type == JDvrStreamType.STREAM_TYPE_AUDIO) {
+                        flags |= RecordSettings.TS_INDEX_PAYLOAD_UNIT_START_INDICATOR;
                         flags |= RecordSettings.MPT_INDEX_AUDIO;
                     }
                 }
                 RecordSettings.Builder builder = RecordSettings.builder(Filter.TYPE_TS);
                 builder.setTsIndexMask(flags);
+                builder.setScIndexMask(flags2);
                 if (cond5 && stream.type == JDvrStreamType.STREAM_TYPE_VIDEO) {
-                    // INDEX_TYPE_SC should be used only on video
-                    builder.setScIndexType(RecordSettings.INDEX_TYPE_SC);
+                    if (stream.format == JDvrVideoFormat.VIDEO_FORMAT_MPEG2 || stream.format == JDvrVideoFormat.VIDEO_FORMAT_MPEG1) {
+                        builder.setScIndexType(RecordSettings.INDEX_TYPE_SC);
+                    } else if (stream.format == JDvrVideoFormat.VIDEO_FORMAT_H264) {
+                        builder.setScIndexType(RecordSettings.INDEX_TYPE_SC_AVC);
+                    } else if (stream.format == JDvrVideoFormat.VIDEO_FORMAT_HEVC) {
+                        builder.setScIndexType(RecordSettings.INDEX_TYPE_SC_HEVC);
+                    }
                 }
                 Settings recordSettings = builder.build();
                 FilterConfiguration filterConfig = TsFilterConfiguration
@@ -943,18 +960,18 @@ public class JDvrRecorder {
         final long curTs = SystemClock.elapsedRealtime();
         final int size = mSession.mTsDataToProcess.size();
         if (size > 0) {
-            if (mLastEvent == null) {
-                mLastEvent = mSession.mTsDataToProcess.get(0);
+            if (mBeginPosEvent == null) {
+                mBeginPosEvent = mSession.mTsDataToProcess.get(0);
             }
-            TsRecordEvent lastEvent = mSession.mTsDataToProcess.get(size-1);
-            final int len = (int)(lastEvent.getDataLength() - mLastEvent.getDataLength());
-            mLastEvent = lastEvent;
-            //Log.d(TAG,"delta:"+len+", getDataLength:"+mLastEvent.getDataLength());
+            TsRecordEvent endPosEvent = mSession.mTsDataToProcess.get(size-1);
+            final int len = (int)(endPosEvent.getDataLength() - mBeginPosEvent.getDataLength());
+            mBeginPosEvent = endPosEvent;
             if (len > 0) {
                 byte[] buffer = new byte[len];
                 final int sum = (int)mDvrRecorder.write(buffer, 0, len);
+                mTotalEvtWritten += size;
                 if (sum > 0 && !mSession.mIOError) {
-                    final long pts = mLastEvent.getPts();
+                    final long pts = mBeginPosEvent.getPts();
                     try {
                         mJDvrFile.write(buffer, 0, sum, pts);
                     } catch (Exception e) {
@@ -972,5 +989,55 @@ public class JDvrRecorder {
             //Log.d(TAG, "JDvrRecorder.processComingRecorderData processed " + size + " events, took " + (ts1-curTs) + " ms");
         }
         mSession.mTsDataToProcess.clear();
+    }
+    private void processComingRecorderData2() throws IOException {
+        final long curTs = SystemClock.elapsedRealtime();
+        final ArrayList<TsRecordEvent> arr = mSession.mTsDataToProcess;
+        if (arr.size() <= 0) {
+            return;
+        }
+        if (mBeginPosEvent == null) {
+            mBeginPosEvent = arr.get(0);
+            final int len = (int)mBeginPosEvent.getDataLength();
+            if (len>0) {
+                Log.w(TAG,"discard "+len+" bytes data");
+                byte[] buffer = new byte[len];
+                mDvrRecorder.write(buffer,0,len);
+            }
+            arr.subList(0,1).clear();
+            return;
+        }
+        final boolean is_iframe = mBeginPosEvent.getScIndexMask()>0;
+        TsRecordEvent endPosEvent;
+        if (is_iframe) {
+            endPosEvent = arr.get(0);
+        } else {
+            TsRecordEvent evt = arr.stream().filter(e -> e.getScIndexMask()>0).findFirst().orElse(null);
+            endPosEvent = arr.get((evt == null) ? arr.size()-1 : arr.indexOf(evt));
+        }
+        final int idx1 = arr.indexOf(endPosEvent);
+        final int len = (int) (endPosEvent.getDataLength() - mBeginPosEvent.getDataLength());
+        byte[] buffer = new byte[len];
+        final int sum = (int)mDvrRecorder.write(buffer, 0, len);
+        mTotalEvtWritten += (idx1+1);
+        if (sum > 0 && !mSession.mIOError) {
+            final long pts = mBeginPosEvent.getPts();
+            try {
+                mJDvrFile.write2(buffer, 0, sum, pts, is_iframe);
+            } catch (IOException e) {
+                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+            }
+            final long ts2 = SystemClock.elapsedRealtime();
+            final long diff = ts2 - curTs;
+            Log.d(TAG,"processed "+(arr.indexOf(endPosEvent)+1)+" TsRecordEvent, took "+diff+" ms, data len:"+len+" bytes, is_iframe:"+is_iframe+", pts:"+pts);
+            //Log.d(TAG, "total event received: "+mTotalEvtReceived+", written: "+mTotalEvtWritten);
+        }
+        arr.subList(0,arr.indexOf(endPosEvent)+1).clear();
+        mBeginPosEvent = endPosEvent;
+        if (mSession.mTimestampOfLastProgressNotify == 0
+                || curTs >= mSession.mTimestampOfLastProgressNotify + interval3) {
+            notifyProgress();
+            mSession.mTimestampOfLastProgressNotify = curTs;
+        }
     }
 }

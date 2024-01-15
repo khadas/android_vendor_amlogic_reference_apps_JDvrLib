@@ -115,6 +115,7 @@ public class JDvrPlayer {
     private long mLastPts = 0L;     // Original PTS in 90KHz
     private long mEndTime = 0L;
     private long mPlayingTime = 0L;
+    private int mLastIframeSize = 0;
 
     // Callbacks
     private final Handler.Callback mPlaybackCallback = message -> {
@@ -163,7 +164,7 @@ public class JDvrPlayer {
             } else if (mSession.mState == JDvrPlaybackSession.SMOOTH_PLAYING_STATE) {
                 handlingSmoothPlayingState();
             } else if (mSession.mState == JDvrPlaybackSession.SKIPPING_PLAYING_STATE) {
-                handlingSkippingPlayingState();
+                handlingSkippingPlayingState2();
             } else if (mSession.mState == JDvrPlaybackSession.PAUSED_STATE) {
                 handlingPausedState();
             } else if (mSession.mState == JDvrPlaybackSession.STOPPING_STATE) {
@@ -574,7 +575,7 @@ public class JDvrPlayer {
         }
         int n = 0;
         if ((!isAudioOnly && cond2) || (isAudioOnly && cond1)) {
-            n = injectData();
+            n = injectData(READ_LEN);
         }
         if (cond3 && n == -1) {
             mSession.mIsEOS = true;
@@ -611,8 +612,11 @@ public class JDvrPlayer {
                 mASPlayer.startFast((float)mSession.mTargetSpeed);
                 mSession.mTrickModeBySeekIsOn = false;
             } else if (cond7) { // To SKIPPING
-                Log.d(TAG,"calling ASPlayer.setTrickMode(BY_SEEK) at "+JDvrCommon.getCallerInfo(3));
-                mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_BY_SEEK);
+                Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
+                mASPlayer.flush();
+                mASPlayer.flushDvr();
+                Log.d(TAG,"calling ASPlayer.setTrickMode(IONLY) at "+JDvrCommon.getCallerInfo(3));
+                mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_IONLY);
                 Log.d(TAG,"calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at "+JDvrCommon.getCallerInfo(3));
                 mASPlayer.startFast((float)mSession.mTargetSpeed); // Should NOT give 1.0f to startFast here
                 mSession.mTrickModeBySeekIsOn = true;
@@ -637,7 +641,7 @@ public class JDvrPlayer {
             mSession.mTargetSeekPos = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
         }
-        injectData();
+        injectData(READ_LEN);
         if (mSession.mTimestampOfLastProgressNotify == 0
                 || curTs >= mSession.mTimestampOfLastProgressNotify + interval1) {
             notifyProgress();
@@ -723,7 +727,92 @@ public class JDvrPlayer {
             }
             mLastTrickModeTimeOffset = newOffset;
         }
-        injectData();
+        injectData(READ_LEN);
+        if (mSession.mTimestampOfLastProgressNotify == 0
+                || curTs >= mSession.mTimestampOfLastProgressNotify + interval1) {
+            notifyProgress();
+            mSession.mTimestampOfLastProgressNotify = curTs;
+            checkLastModifiedTime();
+        }
+    }
+    private void handlingSkippingPlayingState2() {
+        final long curTs = SystemClock.elapsedRealtime();
+        final int rate = 10;     // fps
+        final boolean cond1 = (mEndTime != 0 && mEndTime-mPlayingTime<EXIT_THRESHOLD);
+        final boolean cond2 = mSession.mControllerToExit;
+        final boolean cond3 = mSession.mControllerToPause;
+        final boolean cond4 = (mSession.mTargetSeekPos != null);
+        final boolean cond5 = mSession.mCurrentSpeed != mSession.mTargetSpeed;
+        final boolean cond6 = isSmoothPlaySpeed(mSession.mTargetSpeed);
+        final boolean cond8 = (mSession.mTargetSpeed == 1.0d);
+        final boolean cond9 = !mSession.mRecordingIsUpdatedLately;
+        final boolean cond10 = (curTs >= mLastTrickModeTimestamp + 1000/rate);
+        final boolean cond11 = (mPendingInputBuffer != null && mPendingInputBuffer.mBufferSize > 0);
+        mSession.mIsStarting = false;
+        mSession.mControllerToStart = false;
+        if (cond1 && cond9) { // To STOPPING
+            mSession.mIsEOS = true;
+            mSession.mIsStopping = true;
+        } else if (cond2) { // To STOPPING
+            mSession.mIsStopping = true;
+        }
+        if (cond5) { // Change speed
+            if (cond6) { // To SMOOTH
+                if (cond8) { // To 1.0
+                    Log.d(TAG, "calling ASPlayer.setTrickMode(NONE) at " + JDvrCommon.getCallerInfo(3));
+                    mASPlayer.setTrickMode(VideoTrickMode.NONE);
+                } else { // To other smooth speed
+                    Log.d(TAG, "calling ASPlayer.setTrickMode(SMOOTH) at " + JDvrCommon.getCallerInfo(3));
+                    mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_SMOOTH);
+                }
+                Log.d(TAG, "calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at " + JDvrCommon.getCallerInfo(3));
+                mASPlayer.startFast((float) mSession.mTargetSpeed);
+                mSession.mTrickModeBySeekIsOn = false;
+                mLastTrickModeTimestamp = 0;
+            } else if (cond3) { // To PAUSED
+                Log.d(TAG, "calling ASPlayer.pauseVideoDecoding at " + JDvrCommon.getCallerInfo(3));
+                mASPlayer.pauseVideoDecoding();
+                mASPlayer.pauseAudioDecoding();
+                mSession.mHasPausedDecoding = true;
+                mLastTrickModeTimestamp = 0;
+            }
+            speedTransition();
+        }
+        if (cond4) { // To seek
+            Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
+            mASPlayer.flushDvr();
+            mASPlayer.flush();
+            mJDvrFile.seek(mSession.mTargetSeekPos * 1000);
+            mPendingInputBuffer = null;
+            mLastTrickModeTimestamp = curTs;
+            mLastTrickModeTimeOffset = mSession.mTargetSeekPos * 1000;
+            mSession.mTargetSeekPos = null;
+            mPlaybackHandler.removeCallbacks(mPtsRunnable);
+        }
+        if (cond11) {
+            injectData(mPendingInputBuffer.mBufferSize);
+        } else if (cond10) { // To skip
+            if (mLastTrickModeTimestamp == 0) {
+                final long playingTime = mJDvrFile.getPlayingTime();
+                if (playingTime >= 0) {
+                    mLastTrickModeTimeOffset = playingTime;
+                }
+            }
+            mLastTrickModeTimestamp = curTs;
+            long newOffset = (int) (mLastTrickModeTimeOffset + mSession.mTargetSpeed * 1000/rate);
+            newOffset = Math.min(newOffset,mJDvrFile.getStartTime()+mJDvrFile.duration());
+            newOffset = Math.max(newOffset,mJDvrFile.getStartTime());
+            mJDvrFile.seek((int)newOffset);
+            mPendingInputBuffer = null;
+            mPlaybackHandler.removeCallbacks(mPtsRunnable);
+            final int iframe_size = mJDvrFile.getIFrameSizeAt((int)newOffset);
+            // To avoid inject duplicated I-frames. Assuming different frames are in different size.
+            if (iframe_size != mLastIframeSize) {
+                injectData(iframe_size);
+                mLastIframeSize = iframe_size;
+            }
+            mLastTrickModeTimeOffset = newOffset;
+        }
         if (mSession.mTimestampOfLastProgressNotify == 0
                 || curTs >= mSession.mTimestampOfLastProgressNotify + interval1) {
             notifyProgress();
@@ -739,13 +828,14 @@ public class JDvrPlayer {
         final boolean cond4 = (mSession.mTargetSeekPos != null);
         final boolean cond5 = mSession.mCurrentSpeed != mSession.mTargetSpeed;
         final boolean cond6 = isSmoothPlaySpeed(mSession.mTargetSpeed);
+        final boolean cond7 = isSkippingPlaySpeed(mSession.mTargetSpeed);
         final boolean cond8 = (mSession.mTargetSpeed == 1.0d);
         final boolean cond9 = !mSession.mRecordingIsUpdatedLately;
         final boolean cond10 = mSession.mFirstVideoFrameReceived;
         final boolean cond11 = mSession.mFirstAudioFrameReceived;
         final boolean cond12 = !mSession.mHasPausedDecoding;
         if (!(cond10 || cond11)) {
-            final int len = injectData();
+            final int len = injectData(READ_LEN);
             if (len > 0) {
                 Log.d(TAG, "injected " + len + " bytes in PAUSED state");
             }
@@ -771,6 +861,17 @@ public class JDvrPlayer {
                 Log.d(TAG, "calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at " + JDvrCommon.getCallerInfo(3));
                 mASPlayer.startFast((float) mSession.mTargetSpeed);
                 mSession.mTrickModeBySeekIsOn = false;
+            } else if (cond7) { // To SKIPPING
+                Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
+                mASPlayer.flush();
+                mASPlayer.flushDvr();
+                Log.d(TAG,"calling ASPlayer.setTrickMode(IONLY) at "+JDvrCommon.getCallerInfo(3));
+                mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_IONLY);
+                Log.d(TAG,"calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at "+JDvrCommon.getCallerInfo(3));
+                mASPlayer.startFast((float)mSession.mTargetSpeed); // Should NOT give 1.0f to startFast here
+                mSession.mTrickModeBySeekIsOn = true;
+                mLastTrickModeTimestamp = 0;
+                mLastTrickModeTimeOffset = 0;
             }
             speedTransition();
         } else if (cond4) { // To seek
@@ -821,14 +922,14 @@ public class JDvrPlayer {
             }
         }
     }
-    private int injectData() {
-        byte[] buffer = new byte [READ_LEN];
+    private int injectData(int len) {
+        byte[] buffer = new byte [len];
         if (mPendingInputBuffer == null) {
             // Only allow to read new data when there is no pending data.
-            final int len = mJDvrFile.read(buffer,0,READ_LEN);
+            final int n = mJDvrFile.read(buffer,0,len);
             //Log.d(TAG,"injectData, JDvrFile.read returns: "+len);
-            if (len == 0 || len == -1) {
-                return len;
+            if (n == 0 || n == -1) {
+                return n;
             }
             mPendingInputBuffer = new InputBuffer(buffer, 0, len);
         }
@@ -836,24 +937,24 @@ public class JDvrPlayer {
             mPendingInputBuffer = null;
             return 0;
         }
-        int len2;
+        int n2;
         try {
-            len2 = mASPlayer.writeData(mPendingInputBuffer,0);
+            n2 = mASPlayer.writeData(mPendingInputBuffer,0);
             //Log.d(TAG,"injectData, ASPlayer.writeData returns: "+len2);
         } catch (NullPointerException e) {
             //Log.w(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             return 0;
         }
-        if (len2 == mPendingInputBuffer.mBufferSize) {
+        if (n2 == mPendingInputBuffer.mBufferSize) {
             mPendingInputBuffer = null;
-        } else if (len2 > 0 && len2 < mPendingInputBuffer.mBufferSize) {
-            mPendingInputBuffer.mOffset += len2;
-            mPendingInputBuffer.mBufferSize -= len2;
-        } else if (len2 < 0) {
-            len2 = 0;
+        } else if (n2 > 0 && n2 < mPendingInputBuffer.mBufferSize) {
+            mPendingInputBuffer.mOffset += n2;
+            mPendingInputBuffer.mBufferSize -= n2;
+        } else if (n2 < 0) {
+            n2 = 0;
         }
-        //Log.d(TAG,"injectData, injected "+len2+" bytes, remains:"+(mPendingInputBuffer!=null?mPendingInputBuffer.mBufferSize:0)+" bytes");
-        return len2;
+        //Log.d(TAG,"injectData, injected "+n2+" bytes, remains:"+(mPendingInputBuffer!=null?mPendingInputBuffer.mBufferSize:0)+" bytes");
+        return n2;
     }
     private boolean isSmoothPlaySpeed(double speed) {
         return (speed > 0.0d && speed <= 2.0d);

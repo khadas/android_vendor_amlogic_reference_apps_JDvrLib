@@ -54,11 +54,19 @@ class JDvrSegment {
         long time;
         long offset;
         long pts;
+        int iframe_size;
 
         public JDvrSegmentTimeOffsetIndex(long time, long offset, long pts) {
             this.time = time;
             this.offset = offset;
             this.pts = pts;
+            this.iframe_size = 0;
+        }
+        public JDvrSegmentTimeOffsetIndex(long time, long offset, long pts, int iframe_size) {
+            this.time = time;
+            this.offset = offset;
+            this.pts = pts;
+            this.iframe_size = iframe_size;
         }
     }
     private static class JDvrSegmentTimeStreamIndex {
@@ -328,6 +336,7 @@ class JDvrSegment {
         long timeOffset = -1;
         long timeOffsetFromOrigin = -1;
         long offset = -1;
+        int iframe_size = 0;
         try {
             reader.beginObject();
             while (reader.hasNext()) {
@@ -342,6 +351,9 @@ class JDvrSegment {
                     case "offset":
                         offset = reader.nextLong();
                         break;
+                    case "iframe_size":
+                        iframe_size = reader.nextInt();
+                        break;
                     default:
                         reader.skipValue();
                         break;
@@ -355,7 +367,7 @@ class JDvrSegment {
         if (timeOffset >= 0) {
             mDuration = timeOffset;
             if (offset >= 0) {
-                mTimeOffsetIndexArray.add(new JDvrSegmentTimeOffsetIndex(timeOffset,offset,0L));
+                mTimeOffsetIndexArray.add(new JDvrSegmentTimeOffsetIndex(timeOffset,offset,0L,iframe_size));
             }
         }
         if (timeOffsetFromOrigin > 0 && mStartTime == 0) {
@@ -502,6 +514,11 @@ class JDvrSegment {
         }
         return mTimeOffsetIndexArray.get(i).pts;
     }
+    public int getIFrameSizeOf(final long time) {
+        if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
+        Integer i = findMatchingIndexByTimeOffset(time);
+        return (i != null) ? mTimeOffsetIndexArray.get(i).iframe_size : 0;
+    }
     public Long getTimeOffsetOf(final long offset) {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
         Integer i = findMatchingIndexByOffset(offset);
@@ -524,6 +541,7 @@ class JDvrSegment {
             long timeOffset = -1;
             long offset = -1;
             long pts = 0;
+            int iframe_size = 0;
             reader.beginObject();
             while (reader.hasNext()) {
                 String name = reader.nextName();
@@ -537,6 +555,9 @@ class JDvrSegment {
                     case "pts":
                         pts = reader.nextLong();
                         break;
+                    case "iframe_size":
+                        iframe_size = reader.nextInt();
+                        break;
                     default:
                         reader.skipValue();
                         break;
@@ -544,7 +565,7 @@ class JDvrSegment {
             }
             reader.endObject();
             if (timeOffset >= 0 && offset >= 0) {
-                return new JDvrSegmentTimeOffsetIndex(timeOffset,offset,pts);
+                return new JDvrSegmentTimeOffsetIndex(timeOffset,offset,pts,iframe_size);
             }
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
@@ -634,6 +655,8 @@ class JDvrSegment {
             } else if (j == 0 && pts < idx0.pts && idx0.pts - pts <= JDvrFile.mPtsMargin) { // handle boundary condition 1
                 return idx0.time;
             } else if (j+2 == len && pts > idx1.pts && pts - idx1.pts <= JDvrFile.mPtsMargin) { // handle boundary condition 2
+                return idx1.time;
+            } else if (j+2 == len && pts == idx1.pts && idx1.iframe_size > 0) { // handle boundary condition 3
                 return idx1.time;
             } else if (idx0.pts > idx1.pts) { // handle loop condition
                 if (idx1.pts > pts && idx1.pts - pts <= JDvrFile.mPtsMargin) {
