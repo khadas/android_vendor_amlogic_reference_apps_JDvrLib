@@ -5,6 +5,7 @@ import android.util.JsonReader;
 import android.util.Log;
 
 import java.io.File;
+import java.io.FileWriter;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.io.StringReader;
@@ -372,6 +373,7 @@ public class JDvrFile {
      * @return true if operation is successful, or false otherwise.
      */
     public static boolean delete2(String pathPrefix) {
+        final long ts1 = SystemClock.elapsedRealtime();
         final String lockPath = pathPrefix + ".lock";
         if (!createLockIfNotExist(lockPath)) {
             Log.e(TAG,"Cannot create .lock file");
@@ -398,6 +400,9 @@ public class JDvrFile {
         }
         File lockFile = new File(lockPath);
         lockFile.delete();
+        final long ts2 = SystemClock.elapsedRealtime();
+        final long diff = ts2 - ts1;
+        Log.d(TAG, "JDvrFile.delete2 took " + diff + "ms");
         return true;
     }
     /**
@@ -620,12 +625,12 @@ public class JDvrFile {
             }
         }
         // 2. Remove a segment if necessary
+        if (isTimeshift())
         {
             final boolean cond1 = (size()+size > mLimitSize);
             final boolean cond2 = ((duration()+curTs-mTimestampOfLastWriteIndex)/1000 >= mLimitSeconds);
-            final boolean cond3 = isTimeshift();
-            final boolean cond4 = (mSegments.size()>1);
-            if ((cond1 || cond2) && cond3 && cond4) {
+            final boolean cond3 = (mSegments.size()>1);
+            if ((cond1 || cond2) && cond3) {
                 removeSegment(getFirstSegmentId());
             }
         }
@@ -808,10 +813,10 @@ public class JDvrFile {
                 (mLimitSize == Long.MAX_VALUE ? 0 : Math.abs(mLimitSize)),
                 (mLimitSeconds == Integer.MAX_VALUE ? 0 : Math.abs(mLimitSeconds)));
         try {
-            RandomAccessFile statStream = new RandomAccessFile(mStatPath, "rws");
-            statStream.setLength(0);
-            statStream.write(statContent.getBytes(),0,statContent.length());
-            statStream.close();
+            FileWriter writer = new FileWriter(mStatPath);
+            writer.write(statContent);
+            writer.flush();
+            writer.close();
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             throw e;
@@ -820,17 +825,12 @@ public class JDvrFile {
     }
     public boolean updateListFile() throws IOException {
         if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
+        final String lines = mSegments.stream().map(JDvrSegment::toString).collect(Collectors.joining(""));
         try {
-            RandomAccessFile listStream = new RandomAccessFile(mListPath, "rws");
-            listStream.setLength(0);
-            final String lines = mSegments.stream().map(JDvrSegment::toString).collect(Collectors.joining(""));
-            try {
-                listStream.write(lines.getBytes(), 0, lines.length());
-            } catch (IOException e) {
-                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                e.printStackTrace();
-            }
-            listStream.close();
+            FileWriter writer = new FileWriter(mListPath);
+            writer.write(lines);
+            writer.flush();
+            writer.close();
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             throw e;

@@ -221,13 +221,13 @@ class JDvrSegment {
                     mTsFile = new File(mTsPath);
                 }
                 if (mTsStream == null) {
-                    mTsStream = new RandomAccessFile(mTsFile, ((mMode == 0) ? "rws" : "r"));
+                    mTsStream = new RandomAccessFile(mTsFile, ((mMode == 0) ? "rw" : "r"));
                 }
                 if (mIndexFile == null) {
                     mIndexFile = new File(mIndexPath);
                 }
                 if (mIndexStream == null) {
-                    mIndexStream = new RandomAccessFile(mIndexFile, ((mMode == 0) ? "rws" : "r"));
+                    mIndexStream = new RandomAccessFile(mIndexFile, ((mMode == 0) ? "rw" : "r"));
                 }
                 if (!mTsFile.exists() || !mIndexFile.exists()) {
                     Log.w(TAG, "Trying to load segment " + mPathPrefix + ", but files don't exist");

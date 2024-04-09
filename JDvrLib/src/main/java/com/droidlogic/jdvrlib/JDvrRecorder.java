@@ -431,6 +431,21 @@ public class JDvrRecorder {
     }
     private void handlingStartedState() {
         final long curTs = SystemClock.elapsedRealtime();
+        if (mSession.mControllerToExit) {
+            mFilters.forEach((pid,filter) -> {
+                try {
+                    Log.d(TAG,"calling Filter.stop() for pid "+pid+" at "+JDvrCommon.getCallerInfo(3));
+                    if (filter.stop() != Tuner.RESULT_SUCCESS) {
+                        Log.e(TAG, "Filter.stop() on PID " + pid + " fails.");
+                    }
+                } catch (IllegalStateException e) {
+                    Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+                    e.printStackTrace();
+                }
+            });
+            mSession.mIsStopping = true;
+            return;
+        }
         try {
             processComingRecorderData();
         } catch (IOException e) {
@@ -449,20 +464,6 @@ public class JDvrRecorder {
         }
         if (mSession.mPidChanged) {
             handlingPidChanges();
-        }
-        if (mSession.mControllerToExit) {
-            mFilters.forEach((pid,filter) -> {
-                try {
-                    Log.d(TAG,"calling Filter.stop() for pid "+pid+" at "+JDvrCommon.getCallerInfo(3));
-                    if (filter.stop() != Tuner.RESULT_SUCCESS) {
-                        Log.e(TAG, "Filter.stop() on PID " + pid + " fails.");
-                    }
-                } catch (IllegalStateException e) {
-                    Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                    e.printStackTrace();
-                }
-            });
-            mSession.mIsStopping = true;
         }
     }
     private void handlingStoppingState() {
@@ -967,6 +968,8 @@ public class JDvrRecorder {
                 notifyProgress();
                 mSession.mTimestampOfLastProgressNotify = curTs;
             }
+            final long ts1 = SystemClock.elapsedRealtime();
+            //Log.d(TAG, "JDvrRecorder.processComingRecorderData processed " + size + " events, took " + (ts1-curTs) + " ms");
         }
         mSession.mTsDataToProcess.clear();
     }
