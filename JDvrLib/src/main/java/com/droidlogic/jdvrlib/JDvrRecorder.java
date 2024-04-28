@@ -978,6 +978,8 @@ public class JDvrRecorder {
                         Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
                         throw e;
                     }
+                    final long ts1 = SystemClock.elapsedRealtime();
+                    Log.d(TAG,"processed "+ size +" events, took "+ (ts1-curTs) +" ms, data len:"+len+" bytes, pts:"+pts);
                 }
             }
             if (mSession.mTimestampOfLastProgressNotify == 0
@@ -985,8 +987,6 @@ public class JDvrRecorder {
                 notifyProgress();
                 mSession.mTimestampOfLastProgressNotify = curTs;
             }
-            final long ts1 = SystemClock.elapsedRealtime();
-            //Log.d(TAG, "JDvrRecorder.processComingRecorderData processed " + size + " events, took " + (ts1-curTs) + " ms");
         }
         mSession.mTsDataToProcess.clear();
     }
@@ -1023,7 +1023,11 @@ public class JDvrRecorder {
         if (sum > 0 && !mSession.mIOError) {
             final long pts = mBeginPosEvent.getPts();
             try {
-                mJDvrFile.write2(buffer, 0, sum, pts, is_iframe);
+                if (mSession.mStreams.stream().noneMatch(s -> s.type == JDvrStreamType.STREAM_TYPE_VIDEO)) { // handling audio only
+                    mJDvrFile.write(buffer, 0, sum, pts);
+                } else { // handling normal video
+                    mJDvrFile.write2(buffer, 0, sum, pts, is_iframe);
+                }
             } catch (IOException e) {
                 Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             }
