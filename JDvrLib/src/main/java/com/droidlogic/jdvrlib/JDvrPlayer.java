@@ -681,6 +681,11 @@ public class JDvrPlayer {
                 mASPlayer.startFast((float) mSession.mTargetSpeed);
                 mSession.mTrickModeBySeekIsOn = false;
                 mLastTrickModeTimestamp = 0;
+                Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
+                mASPlayer.flushDvr();
+                mASPlayer.flush();
+                mJDvrFile.seek((int)mJDvrFile.getPlayingTime());
+                mPendingInputBuffer = null;
             } else if (cond3) { // To PAUSED
                 Log.d(TAG, "calling ASPlayer.pauseVideoDecoding at " + JDvrCommon.getCallerInfo(3));
                 mASPlayer.pauseVideoDecoding();
@@ -769,6 +774,11 @@ public class JDvrPlayer {
                 mASPlayer.startFast((float) mSession.mTargetSpeed);
                 mSession.mTrickModeBySeekIsOn = false;
                 mLastTrickModeTimestamp = 0;
+                Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
+                mASPlayer.flushDvr();
+                mASPlayer.flush();
+                mJDvrFile.seek((int)mJDvrFile.getPlayingTime());
+                mPendingInputBuffer = null;
             } else if (cond3) { // To PAUSED
                 Log.d(TAG, "calling ASPlayer.pauseVideoDecoding at " + JDvrCommon.getCallerInfo(3));
                 mASPlayer.pauseVideoDecoding();
