@@ -824,30 +824,34 @@ public class JDvrFile {
     private boolean updateStatFile(boolean sync_mode) {
         if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
         final long total_size = size();
-        final String statContent = String.format(Locale.US,
+        final String lines = String.format(Locale.US,
                 "{\"size\":%d, \"duration\":%d, \"packets\":%d, \"first_segment_id\":%d, \"last_segment_id\":%d, \"limit_size\":%d, \"limit_duration\":%d}\n",
                 total_size,duration(),total_size/188, getFirstSegmentId(), getLastSegmentId(),
                 (mLimitSize == Long.MAX_VALUE ? 0 : Math.abs(mLimitSize)),
                 (mLimitSeconds == Integer.MAX_VALUE ? 0 : Math.abs(mLimitSeconds)));
-        try (RandomAccessFile statStream = new RandomAccessFile(mStatPath, sync_mode ? "rws" : "rw")) {
-            statStream.setLength(0);
-            statStream.write(statContent.getBytes(), 0, statContent.length());
-        } catch (IOException e) {
-            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            return false;
-        }
+        Thread worker = new Thread(() -> {
+            try (RandomAccessFile statStream = new RandomAccessFile(mStatPath, sync_mode ? "rws" : "rw")) {
+                statStream.setLength(0);
+                statStream.write(lines.getBytes(), 0, lines.length());
+            } catch (IOException e) {
+                Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
+            }
+        });
+        worker.start();
         return true;
     }
     public boolean updateListFile(boolean sync_mode) {
         if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
         final String lines = mSegments.stream().map(JDvrSegment::toString).collect(Collectors.joining(""));
-        try (RandomAccessFile listStream = new RandomAccessFile(mListPath,sync_mode?"rws":"rw")) {
-            listStream.setLength(0);
-            listStream.write(lines.getBytes(),0,lines.length());
-        } catch (IOException e) {
-            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            return false;
-        }
+        Thread worker = new Thread(() -> {
+            try (RandomAccessFile listStream = new RandomAccessFile(mListPath,sync_mode?"rws":"rw")) {
+                listStream.setLength(0);
+                listStream.write(lines.getBytes(),0,lines.length());
+            } catch (IOException e) {
+                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+            }
+        });
+        worker.start();
         return true;
     }
     public static boolean isEffectiveLimitSize(long size) {
@@ -880,32 +884,52 @@ public class JDvrFile {
 
     // Private functions
     private static int removeAssociatedFiles(String pathPrefix) {
-        Log.d(TAG,"Removing files "+pathPrefix);
-        final String dirName = pathPrefix.substring(0,pathPrefix.lastIndexOf('/'));
-        File dir = new File(dirName);
-        if (!dir.exists()) {
-            return 0;
-        }
-        final File[] files = dir.listFiles((file, s) -> {
-            final String path = file.getAbsolutePath() + "/" + s;
-            return path.matches(pathPrefix+"(\\.(stat|list)|-\\d+\\.(idx|ts))");
-        });
-        if (files == null) {
-            return 0;
+        Log.d(TAG,"Removing files "+pathPrefix+"*");
+        String[] lines;
+        try {
+            lines = Files.readAllLines(Paths.get(pathPrefix + ".list")).toArray(new String[0]);
+        } catch (IOException e) {
+            Log.w(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+            e.printStackTrace();
+            Log.w(TAG,"Removing files "+pathPrefix+" fails");
+            return -1;
         }
         ExecutorService executor = Executors.newFixedThreadPool(10);
-        int ret = files.length;
-        for (final File file: files) {
+        Arrays.stream(lines).filter(line -> line.length()>0).forEach(line -> {
             executor.execute(() -> {
-                Log.d(TAG,"removing "+file.getAbsolutePath());
-                file.delete();
+                final int segId = Integer.parseInt(line.split(",")[0]);
+                final String segPrefix = String.format(Locale.US,"%s-%04d",pathPrefix,segId);
+                Log.d(TAG,"removing "+segPrefix+".ts/.idx");
+                File idxFile = new File(segPrefix + ".idx");
+                if (idxFile.isFile()) {
+                    idxFile.delete();
+                }
+                File tsFile = new File(segPrefix + ".ts");
+                if (tsFile.isFile()) {
+                    tsFile.delete();
+                }
+                Log.d(TAG,"removing "+segPrefix+".ts/.idx done");
             });
-        }
+        });
+        executor.execute(() -> {
+            File statFile = new File(pathPrefix + ".stat");
+            if (statFile.isFile()) {
+                Log.d(TAG, "removing "+statFile.getAbsolutePath());
+                statFile.delete();
+                Log.d(TAG, "removing "+statFile.getAbsolutePath()+" done");
+            }
+            File listFile = new File(pathPrefix+".list");
+            if (listFile.isFile()) {
+                Log.d(TAG,"removing "+listFile.getAbsolutePath());
+                listFile.delete();
+                Log.d(TAG, "removing "+listFile.getAbsolutePath()+" done");
+            }
+        });
         executor.shutdown();
         while (!executor.isTerminated()) {
             // Wait for all threads to finish
         }
-        Log.d(TAG,"Removing files "+pathPrefix+" done");
+        Log.d(TAG,"Removing files "+pathPrefix+"* done");
         return 0;
     }
     private static boolean createLockIfNotExist(String path) {
