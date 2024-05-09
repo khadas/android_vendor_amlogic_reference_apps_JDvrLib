@@ -941,7 +941,7 @@ public class JDvrPlayer {
             if (n == 0 || n == -1) {
                 return n;
             }
-            mPendingInputBuffer = new InputBuffer(buffer, 0, len);
+            mPendingInputBuffer = new InputBuffer(buffer, 0, n);
         }
         if (mPendingInputBuffer.mBufferSize <= 0) {
             mPendingInputBuffer = null;
