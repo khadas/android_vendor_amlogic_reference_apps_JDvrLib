@@ -498,9 +498,9 @@ class JDvrSegment {
     public int getLoadLevel() {
         return mLoadLevel;
     }
-    public long getOffsetOf(final long time) {
+    public long getOffsetOf(final long time, boolean iframe_only) {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
-        Integer i = findMatchingIndexByTimeOffset(time);
+        Integer i = findMatchingIndexByTimeOffset(time, iframe_only);
         if (i == null) {
             i = mTimeOffsetIndexArray.size()-1;
         }
@@ -508,7 +508,7 @@ class JDvrSegment {
     }
     public long getPtsOf(final long time) {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
-        Integer i = findMatchingIndexByTimeOffset(time);
+        Integer i = findMatchingIndexByTimeOffset(time, false);
         if (i == null) {
             i = mTimeOffsetIndexArray.size()-1;
         }
@@ -516,7 +516,7 @@ class JDvrSegment {
     }
     public int getIFrameSizeOf(final long time) {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
-        Integer i = findMatchingIndexByTimeOffset(time);
+        Integer i = findMatchingIndexByTimeOffset(time, true);
         return (i != null) ? mTimeOffsetIndexArray.get(i).iframe_size : 0;
     }
     public Long getTimeOffsetOf(final long offset) {
@@ -643,7 +643,7 @@ class JDvrSegment {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
         load(4);
         final int len = mTimeOffsetIndexArray.size();
-        final Integer i = findMatchingIndexByTimeOffset(timeOffsetFrom);
+        final Integer i = findMatchingIndexByTimeOffset(timeOffsetFrom, false);
         if (i == null) {
             return null;
         }
@@ -690,7 +690,7 @@ class JDvrSegment {
         }
         return i;
     }
-    private Integer findMatchingIndexByTimeOffset(long time) {
+    private Integer findMatchingIndexByTimeOffset(long time, boolean iframe_only) {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
         int len = mTimeOffsetIndexArray.size();
         final boolean cond1 = (len == 0);
@@ -710,6 +710,14 @@ class JDvrSegment {
             if (i == -1) {
                 i=0;
             }
+        }
+        if (iframe_only) {
+            for (int j=i; j<i+5 && j<len; j++) {
+                if (mTimeOffsetIndexArray.get(j).iframe_size > 0) {
+                    return j;
+                }
+            }
+            return null;
         }
         return i;
     }

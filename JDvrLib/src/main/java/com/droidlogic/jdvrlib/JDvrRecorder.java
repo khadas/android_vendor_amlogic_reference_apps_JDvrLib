@@ -22,7 +22,6 @@ import com.droidlogic.jdvrlib.JDvrCommon.*;
 import com.droidlogic.jdvrlib.OnJDvrRecorderEventListener.JDvrRecorderEvent;
 
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -416,7 +415,7 @@ public class JDvrRecorder {
             mSession.mControllerToStart = false;
         }
         try {
-            processComingRecorderData2();
+            processComingRecorderData();
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             e.printStackTrace();
@@ -449,7 +448,7 @@ public class JDvrRecorder {
             return;
         }
         try {
-            processComingRecorderData2();
+            processComingRecorderData();
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             e.printStackTrace();
@@ -958,40 +957,6 @@ public class JDvrRecorder {
     }
     private void processComingRecorderData() throws IOException {
         final long curTs = SystemClock.elapsedRealtime();
-        final int size = mSession.mTsDataToProcess.size();
-        if (size > 0) {
-            if (mBeginPosEvent == null) {
-                mBeginPosEvent = mSession.mTsDataToProcess.get(0);
-            }
-            TsRecordEvent endPosEvent = mSession.mTsDataToProcess.get(size-1);
-            final int len = (int)(endPosEvent.getDataLength() - mBeginPosEvent.getDataLength());
-            mBeginPosEvent = endPosEvent;
-            if (len > 0) {
-                byte[] buffer = new byte[len];
-                final int sum = (int)mDvrRecorder.write(buffer, 0, len);
-                mTotalEvtWritten += size;
-                if (sum > 0 && !mSession.mIOError) {
-                    final long pts = mBeginPosEvent.getPts();
-                    try {
-                        mJDvrFile.write(buffer, 0, sum, pts);
-                    } catch (Exception e) {
-                        Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                        throw e;
-                    }
-                    final long ts1 = SystemClock.elapsedRealtime();
-                    Log.d(TAG,"processed "+ size +" events, took "+ (ts1-curTs) +" ms, data len:"+len+" bytes, pts:"+pts);
-                }
-            }
-            if (mSession.mTimestampOfLastProgressNotify == 0
-                    || curTs >= mSession.mTimestampOfLastProgressNotify + interval3) {
-                notifyProgress();
-                mSession.mTimestampOfLastProgressNotify = curTs;
-            }
-        }
-        mSession.mTsDataToProcess.clear();
-    }
-    private void processComingRecorderData2() throws IOException {
-        final long curTs = SystemClock.elapsedRealtime();
         final ArrayList<TsRecordEvent> arr = mSession.mTsDataToProcess;
         if (arr.size() <= 0) {
             return;
@@ -1023,11 +988,7 @@ public class JDvrRecorder {
         if (sum > 0 && !mSession.mIOError) {
             final long pts = mBeginPosEvent.getPts();
             try {
-                if (mSession.mStreams.stream().noneMatch(s -> s.type == JDvrStreamType.STREAM_TYPE_VIDEO)) { // handling audio only
-                    mJDvrFile.write(buffer, 0, sum, pts);
-                } else { // handling normal video
-                    mJDvrFile.write2(buffer, 0, sum, pts, is_iframe);
-                }
+                mJDvrFile.write(buffer, 0, sum, pts, is_iframe);
             } catch (IOException e) {
                 Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             }

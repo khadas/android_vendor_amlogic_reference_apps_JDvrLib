@@ -563,7 +563,7 @@ public class JDvrPlayer {
         if (cond4) {
             Log.d(TAG, "calling ASPlayer.flushDvr at " + JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
-            mJDvrFile.seek(mSession.mTargetSeekPos * 1000);
+            mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
             Log.d(TAG,"Seek to "+mSession.mTargetSeekPos+"s in starting phase");
             mPendingInputBuffer = null;
             mSession.mTargetSeekPos = null;
@@ -636,7 +636,7 @@ public class JDvrPlayer {
             Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
             mASPlayer.flush();
-            mJDvrFile.seek(mSession.mTargetSeekPos*1000);
+            mJDvrFile.seek(mSession.mTargetSeekPos*1000, false);
             mPendingInputBuffer = null;
             mSession.mTargetSeekPos = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
@@ -684,7 +684,7 @@ public class JDvrPlayer {
                 Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
                 mASPlayer.flushDvr();
                 mASPlayer.flush();
-                mJDvrFile.seek((int)mJDvrFile.getPlayingTime());
+                mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), false);
                 mPendingInputBuffer = null;
             } else if (cond3) { // To PAUSED
                 Log.d(TAG, "calling ASPlayer.pauseVideoDecoding at " + JDvrCommon.getCallerInfo(3));
@@ -699,7 +699,7 @@ public class JDvrPlayer {
             Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
             mASPlayer.flush();
-            mJDvrFile.seek(mSession.mTargetSeekPos * 1000);
+            mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
             mPendingInputBuffer = null;
             mLastTrickModeTimestamp = curTs;
             mLastTrickModeTimeOffset = mSession.mTargetSeekPos * 1000;
@@ -720,7 +720,7 @@ public class JDvrPlayer {
             Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
             mASPlayer.flush();
-            mJDvrFile.seek((int)newOffset);
+            mJDvrFile.seek((int)newOffset, false);
             mPendingInputBuffer = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
             if (!mSession.mTrickModeBySeekIsOn) {
@@ -777,7 +777,7 @@ public class JDvrPlayer {
                 Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
                 mASPlayer.flushDvr();
                 mASPlayer.flush();
-                mJDvrFile.seek((int)mJDvrFile.getPlayingTime());
+                mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), false);
                 mPendingInputBuffer = null;
             } else if (cond3) { // To PAUSED
                 Log.d(TAG, "calling ASPlayer.pauseVideoDecoding at " + JDvrCommon.getCallerInfo(3));
@@ -792,7 +792,7 @@ public class JDvrPlayer {
             Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
             mASPlayer.flush();
-            mJDvrFile.seek(mSession.mTargetSeekPos * 1000);
+            mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
             mPendingInputBuffer = null;
             mLastTrickModeTimestamp = curTs;
             mLastTrickModeTimeOffset = mSession.mTargetSeekPos * 1000;
@@ -812,12 +812,12 @@ public class JDvrPlayer {
             long newOffset = (int) (mLastTrickModeTimeOffset + mSession.mTargetSpeed * 1000/rate);
             newOffset = Math.min(newOffset,mJDvrFile.getStartTime()+mJDvrFile.duration());
             newOffset = Math.max(newOffset,mJDvrFile.getStartTime());
-            mJDvrFile.seek((int)newOffset);
+            mJDvrFile.seek((int)newOffset, true);
             mPendingInputBuffer = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
             final int iframe_size = mJDvrFile.getIFrameSizeAt((int)newOffset);
             // To avoid inject duplicated I-frames. Assuming different frames are in different size.
-            if (iframe_size != mLastIframeSize) {
+            if (iframe_size != mLastIframeSize && iframe_size > 0) {
                 injectData(iframe_size);
                 mLastIframeSize = iframe_size;
             }
@@ -888,7 +888,7 @@ public class JDvrPlayer {
             Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
             mASPlayer.flush();
-            mJDvrFile.seek(mSession.mTargetSeekPos*1000);
+            mJDvrFile.seek(mSession.mTargetSeekPos*1000, false);
             mPendingInputBuffer = null;
             Log.d(TAG,"calling ASPlayer.setTrickMode(BY_SEEK) at "+JDvrCommon.getCallerInfo(3));
             mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_BY_SEEK);
@@ -933,6 +933,9 @@ public class JDvrPlayer {
         }
     }
     private int injectData(int len) {
+        if (len <= 0) {
+            return 0;
+        }
         byte[] buffer = new byte [len];
         if (mPendingInputBuffer == null) {
             // Only allow to read new data when there is no pending data.
