@@ -149,16 +149,7 @@ class JDvrSegment {
         JDvrStreamInfo info = mTimeStreamIndexArray.get(0).pids.stream()
                 .filter(i -> (i.type == JDvrStreamType.STREAM_TYPE_VIDEO))
                 .findFirst().orElse(null);
-        if (info == null) {
-            return JDvrVideoFormat.VIDEO_FORMAT_UNDEFINED;
-        } else if (info.format == JDvrVideoFormat.VIDEO_FORMAT_MPEG2) {
-            return JDvrVideoFormat.VIDEO_FORMAT_MPEG2;
-        } else if (info.format == JDvrVideoFormat.VIDEO_FORMAT_H264) {
-            return JDvrVideoFormat.VIDEO_FORMAT_H264;
-        } else if (info.format == JDvrVideoFormat.VIDEO_FORMAT_HEVC) {
-            return JDvrVideoFormat.VIDEO_FORMAT_HEVC;
-        }
-        return JDvrVideoFormat.VIDEO_FORMAT_UNDEFINED;
+        return (info != null) ? info.format : JDvrVideoFormat.VIDEO_FORMAT_UNDEFINED;
     }
     public int getAudioPID() {
         if (mLoadLevel < 3) {
@@ -197,22 +188,7 @@ class JDvrSegment {
         JDvrStreamInfo info = mTimeStreamIndexArray.get(0).pids.stream()
                 .filter(i -> (i.type == JDvrStreamType.STREAM_TYPE_AUDIO))
                 .findFirst().orElse(null);
-        if (info == null) {
-            return JDvrAudioFormat.AUDIO_FORMAT_UNDEFINED;
-        } else if (info.format == JDvrAudioFormat.AUDIO_FORMAT_MPEG) {
-            return JDvrAudioFormat.AUDIO_FORMAT_MPEG;
-        } else if (info.format == JDvrAudioFormat.AUDIO_FORMAT_MPEG2) {
-            return JDvrAudioFormat.AUDIO_FORMAT_MPEG2;
-        } else if (info.format == JDvrAudioFormat.AUDIO_FORMAT_AAC) {
-            return JDvrAudioFormat.AUDIO_FORMAT_AAC;
-        } else if (info.format == JDvrAudioFormat.AUDIO_FORMAT_EAC3) {
-            return JDvrAudioFormat.AUDIO_FORMAT_EAC3;
-        } else if (info.format == JDvrAudioFormat.AUDIO_FORMAT_AC3) {
-            return JDvrAudioFormat.AUDIO_FORMAT_AC3;
-        } else if (info.format == JDvrAudioFormat.AUDIO_FORMAT_AC4) {
-            return JDvrAudioFormat.AUDIO_FORMAT_AC4;
-        }
-        return JDvrAudioFormat.AUDIO_FORMAT_UNDEFINED;
+        return (info != null) ? info.format : JDvrAudioFormat.AUDIO_FORMAT_UNDEFINED;
     }
     private int load(int level) {
         //final long ts1 = SystemClock.elapsedRealtime();
