@@ -164,7 +164,7 @@ public class JDvrPlayer {
             } else if (mSession.mState == JDvrPlaybackSession.SMOOTH_PLAYING_STATE) {
                 handlingSmoothPlayingState();
             } else if (mSession.mState == JDvrPlaybackSession.SKIPPING_PLAYING_STATE) {
-                handlingSkippingPlayingState2();
+                handlingSkippingPlayingState();
             } else if (mSession.mState == JDvrPlaybackSession.PAUSED_STATE) {
                 handlingPausedState();
             } else if (mSession.mState == JDvrPlaybackSession.STOPPING_STATE) {
@@ -651,97 +651,6 @@ public class JDvrPlayer {
     }
     private void handlingSkippingPlayingState() {
         final long curTs = SystemClock.elapsedRealtime();
-        final boolean cond1 = (mEndTime != 0 && mEndTime-mPlayingTime<EXIT_THRESHOLD+1000);
-        final boolean cond2 = mSession.mControllerToExit;
-        final boolean cond3 = mSession.mControllerToPause;
-        final boolean cond4 = (mSession.mTargetSeekPos != null);
-        final boolean cond5 = mSession.mCurrentSpeed != mSession.mTargetSpeed;
-        final boolean cond6 = isSmoothPlaySpeed(mSession.mTargetSpeed);
-        final boolean cond8 = (mSession.mTargetSpeed == 1.0d);
-        final boolean cond9 = !mSession.mRecordingIsUpdatedLately;
-        final boolean cond10 = (curTs >= mLastTrickModeTimestamp + 1000);
-        mSession.mIsStarting = false;
-        mSession.mControllerToStart = false;
-        if (cond1 && cond9) { // To STOPPING
-            mSession.mIsEOS = true;
-            mSession.mIsStopping = true;
-        } else if (cond2) { // To STOPPING
-            mSession.mIsStopping = true;
-        }
-        if (cond5) { // Change speed
-            if (cond6) { // To SMOOTH
-                if (cond8) { // To 1.0
-                    Log.d(TAG, "calling ASPlayer.setTrickMode(NONE) at " + JDvrCommon.getCallerInfo(3));
-                    mASPlayer.setTrickMode(VideoTrickMode.NONE);
-                } else { // To other smooth speed
-                    Log.d(TAG, "calling ASPlayer.setTrickMode(SMOOTH) at " + JDvrCommon.getCallerInfo(3));
-                    mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_SMOOTH);
-                }
-                Log.d(TAG, "calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at " + JDvrCommon.getCallerInfo(3));
-                mASPlayer.startFast((float) mSession.mTargetSpeed);
-                mSession.mTrickModeBySeekIsOn = false;
-                mLastTrickModeTimestamp = 0;
-                Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
-                mASPlayer.flushDvr();
-                mASPlayer.flush();
-                mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), false);
-                mPendingInputBuffer = null;
-            } else if (cond3) { // To PAUSED
-                Log.d(TAG, "calling ASPlayer.pauseVideoDecoding at " + JDvrCommon.getCallerInfo(3));
-                mASPlayer.pauseVideoDecoding();
-                mASPlayer.pauseAudioDecoding();
-                mSession.mHasPausedDecoding = true;
-                mLastTrickModeTimestamp = 0;
-            }
-            speedTransition();
-        }
-        if (cond4) { // To seek
-            Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
-            mASPlayer.flushDvr();
-            mASPlayer.flush();
-            mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
-            mPendingInputBuffer = null;
-            mLastTrickModeTimestamp = curTs;
-            mLastTrickModeTimeOffset = mSession.mTargetSeekPos * 1000;
-            mSession.mTargetSeekPos = null;
-            mPlaybackHandler.removeCallbacks(mPtsRunnable);
-        }
-        if (cond10) { // To skip
-            if (mLastTrickModeTimestamp == 0) {
-                final long playingTime = mJDvrFile.getPlayingTime();
-                if (playingTime >= 0) {
-                    mLastTrickModeTimeOffset = playingTime;
-                }
-            }
-            mLastTrickModeTimestamp = curTs;
-            long newOffset = (int) (mLastTrickModeTimeOffset + mSession.mTargetSpeed * 1000);
-            newOffset = Math.min(newOffset,mJDvrFile.getStartTime()+mJDvrFile.duration()-EXIT_THRESHOLD);
-            newOffset = Math.max(newOffset,mJDvrFile.getStartTime());
-            Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
-            mASPlayer.flushDvr();
-            mASPlayer.flush();
-            mJDvrFile.seek((int)newOffset, false);
-            mPendingInputBuffer = null;
-            mPlaybackHandler.removeCallbacks(mPtsRunnable);
-            if (!mSession.mTrickModeBySeekIsOn) {
-                Log.d(TAG, "calling ASPlayer.setTrickMode(BY_SEEK) at " + JDvrCommon.getCallerInfo(3));
-                mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_BY_SEEK);
-                mSession.mTrickModeBySeekIsOn = true;
-                Log.d(TAG,"calling ASPlayer.startFast("+mSession.mTargetSpeed+") at "+JDvrCommon.getCallerInfo(3));
-                mASPlayer.startFast((float) mSession.mTargetSpeed);
-            }
-            mLastTrickModeTimeOffset = newOffset;
-        }
-        injectData(READ_LEN);
-        if (mSession.mTimestampOfLastProgressNotify == 0
-                || curTs >= mSession.mTimestampOfLastProgressNotify + interval1) {
-            notifyProgress();
-            mSession.mTimestampOfLastProgressNotify = curTs;
-            checkLastModifiedTime();
-        }
-    }
-    private void handlingSkippingPlayingState2() {
-        final long curTs = SystemClock.elapsedRealtime();
         final int rate = 10;     // fps
         final boolean cond1 = (mEndTime != 0 && mEndTime-mPlayingTime<EXIT_THRESHOLD);
         final boolean cond2 = mSession.mControllerToExit;
@@ -785,6 +694,11 @@ public class JDvrPlayer {
                 mASPlayer.pauseAudioDecoding();
                 mSession.mHasPausedDecoding = true;
                 mLastTrickModeTimestamp = 0;
+                Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
+                mASPlayer.flushDvr();
+                mASPlayer.flush();
+                mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), true);
+                mPendingInputBuffer = null;
             }
             speedTransition();
         }
