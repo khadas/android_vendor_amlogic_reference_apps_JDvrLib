@@ -630,9 +630,7 @@ class JDvrSegment {
                 return idx0.time;
             } else if (j == 0 && pts < idx0.pts && idx0.pts - pts <= JDvrFile.mPtsMargin) { // handle boundary condition 1
                 return idx0.time;
-            } else if (j+2 == len && pts > idx1.pts && pts - idx1.pts <= JDvrFile.mPtsMargin) { // handle boundary condition 2
-                return idx1.time;
-            } else if (j+2 == len && pts == idx1.pts && idx1.iframe_size > 0) { // handle boundary condition 3
+            } else if (j+2 == len && pts >= idx1.pts && pts - idx1.pts <= JDvrFile.mPtsMargin) { // handle boundary condition 2
                 return idx1.time;
             } else if (idx0.pts > idx1.pts) { // handle loop condition
                 if (idx1.pts > pts && idx1.pts - pts <= JDvrFile.mPtsMargin) {
