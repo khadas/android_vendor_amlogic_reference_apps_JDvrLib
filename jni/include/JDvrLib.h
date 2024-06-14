@@ -50,6 +50,7 @@ typedef enum {
     AM_DVR_PLAYER_EVENT_SKIPPING_PLAYING_STATE  = 3004, /**< It happens when player changes to SKIPPING_PLAYING state*/
     AM_DVR_PLAYER_EVENT_PAUSED_STATE            = 3005, /**< It happens when player changes to PAUSED state*/
     AM_DVR_PLAYER_EVENT_STOPPING_STATE          = 3006, /**< It happens when player changes to STOPPING state*/
+    AM_DVR_PLAYER_EVENT_DECODER_STOPPED         = 3007, /**< It happens when player is in STOPPING state and associated decoders have been stopped*/
 } am_dvr_player_event;
 
 typedef void (*on_recorder_event_callback)(am_dvr_file_handle,am_dvr_recorder_event,void*);

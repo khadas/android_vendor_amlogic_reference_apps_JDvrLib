@@ -83,7 +83,6 @@ public class JDvrRecorder {
         // true: if there are PID changes and filters haven't be updated to reflect the changes.
         // false: if there is not any PID change or those changes have already taken effect.
         private boolean mPidChanged = false;
-        private boolean mIOError = false;
         private boolean mFatalIOError = false;
         private boolean mHaveSentIOErrorNotify = false;
         private boolean mDiskFull = false;
@@ -310,13 +309,12 @@ public class JDvrRecorder {
             final boolean cond1 = mSession.mIsStopping;
             final boolean cond2 = (mSession.mStreamOn == Boolean.FALSE);
             final boolean cond3 = mSession.mControllerToPause;
-            final boolean cond4 = mSession.mIOError;
             final boolean cond5 = mSession.mDiskFull;
             final boolean cond6 = mSession.mFatalIOError;
             if (cond1 || cond6) {
                 Log.i(TAG,"State transition: STARTED => STOPPING");
                 mSession.mState = JDvrRecordingSession.STOPPING_STATE;
-            } else if (cond2 || cond3 || cond4 || cond5) {
+            } else if (cond2 || cond3 || cond5) {
                 Log.i(TAG,"State transition: STARTED => PAUSED");
                 mSession.mState = JDvrRecordingSession.PAUSED_STATE;
             }
@@ -330,11 +328,10 @@ public class JDvrRecorder {
         } else if (mSession.mState == JDvrRecordingSession.PAUSED_STATE) {
             final boolean cond1 = (mSession.mStreamOn == Boolean.TRUE);
             final boolean cond2 = !mSession.mControllerToPause;
-            final boolean cond3 = !mSession.mIOError;
             final boolean cond4 = mSession.mControllerToExit;
             final boolean cond5 = !mSession.mDiskFull;
             final boolean cond6 = mSession.mFatalIOError;
-            if (cond1 && cond2 && cond3 && cond5) {
+            if (cond1 && cond2 && cond5) {
                 Log.i(TAG,"State transition: PAUSED => STARTED");
                 mSession.mState = JDvrRecordingSession.STARTED_STATE;
             } else if (cond4 || cond6) {
@@ -422,7 +419,6 @@ public class JDvrRecorder {
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             e.printStackTrace();
-            mSession.mIOError = true;
             mSession.mFatalIOError = true;
             mSession.mTimestampOfLastIOErrorNotify = curTs;
             mSession.mHaveSentIOErrorNotify = false;
@@ -455,7 +451,6 @@ public class JDvrRecorder {
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             e.printStackTrace();
-            mSession.mIOError = true;
             mSession.mFatalIOError = true;
             mSession.mTimestampOfLastIOErrorNotify = curTs;
             mSession.mHaveSentIOErrorNotify = false;
@@ -522,7 +517,7 @@ public class JDvrRecorder {
         final long curTs = SystemClock.elapsedRealtime();
         final boolean cond1 = (curTs - mSession.mTimestampOfLastDataReception > timeout1 + timeout2);
         final boolean cond2 = (curTs - mSession.mTimestampOfLastNoDataNotify > interval1);
-        final boolean cond3 = mSession.mIOError;
+        final boolean cond3 = mSession.mFatalIOError;
         final boolean cond4 = (curTs - mSession.mTimestampOfLastIOErrorNotify > interval2);
         final boolean cond5 = mSession.mDiskFull;
         final boolean cond6 = (curTs - mSession.mTimestampOfLastDiskFullNotify > interval2);
@@ -540,7 +535,7 @@ public class JDvrRecorder {
                 mSession.mHaveSentIOErrorNotify = true;
             }
             if (cond4) {
-                mSession.mIOError = false;
+                mSession.mFatalIOError = false;
             }
         }
         if (cond5) {
@@ -988,13 +983,9 @@ public class JDvrRecorder {
         byte[] buffer = new byte[len];
         final int sum = (int)mDvrRecorder.write(buffer, 0, len);
         mTotalEvtWritten += (idx1+1);
-        if (sum > 0 && !mSession.mIOError) {
+        if (sum > 0 && !mSession.mFatalIOError) {
             final long pts = mBeginPosEvent.getPts();
-            try {
-                mJDvrFile.write(buffer, 0, sum, pts, is_iframe);
-            } catch (IOException e) {
-                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            }
+            mJDvrFile.write(buffer, 0, sum, pts, is_iframe);
             final long ts2 = SystemClock.elapsedRealtime();
             final long diff = ts2 - curTs;
             Log.d(TAG,"processed "+(arr.indexOf(endPosEvent)+1)+" TsRecordEvent, took "+diff+" ms, data len:"+len+" bytes, is_iframe:"+is_iframe+", pts:"+pts);

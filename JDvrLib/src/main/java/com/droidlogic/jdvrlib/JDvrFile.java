@@ -5,6 +5,7 @@ import android.util.JsonReader;
 import android.util.Log;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.io.StringReader;
@@ -426,8 +427,12 @@ public class JDvrFile {
         if (mSegments.size() > 0) {
             mSegments.forEach(JDvrSegment::close);
             if (mType<2) {
-                updateStatFile(true);
-                updateListFile(true);
+                try {
+                    updateStatFile(true);
+                    updateListFile(true);
+                } catch (IOException e) {
+                    Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+                }
             }
         }
         try {
@@ -601,20 +606,14 @@ public class JDvrFile {
         }
         return ret;
     }
-    public int read(byte[] buffer, int offset, int size) {
+    public int read(byte[] buffer, int offset, int size) throws IOException {
         if (mType < 2) { throw new RuntimeException("Cannot do this under Recording situation"); }
         JDvrSegment seg = mSegments.stream().filter(s -> (s.id() == mSegmentIdBeingRead)).findFirst().orElse(null);
         if (seg == null) {
             return 0;
         }
         int n;
-        try {
-            n = seg.read(buffer,offset,size);
-        } catch (IOException e) {
-            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            e.printStackTrace();
-            return 0;
-        }
+        n = seg.read(buffer,offset,size);
         if (n == -1) { // In case current segment has reached end
             final int nextSegmentId = mSegmentIdBeingRead + 1;
             seg = mSegments.stream().filter(s -> (s.id() == nextSegmentId)).findFirst().orElse(null);
@@ -624,12 +623,10 @@ public class JDvrFile {
                         mSegmentIdBeingRead-1, mSegmentIdBeingRead);
                 Log.d(TAG,line);
                 seg.seek(0L);
-                try {
-                    n = seg.read(buffer,offset,size);
-                } catch (IOException e) {
-                    Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                    e.printStackTrace();
-                    return 0;
+                n = seg.read(buffer,offset,size);
+                final int err = seg.error();
+                if (err > 0) {
+                    throw new IOException("JDvrSegment has error "+err);
                 }
             }
         }
@@ -752,7 +749,7 @@ public class JDvrFile {
         }
         return segment.getIFrameSizeOf(timeOffset);
     }
-    private boolean updateStatFile(boolean sync_mode) {
+    private boolean updateStatFile(boolean sync_mode) throws IOException {
         if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
         final long total_size = size();
         final String lines = String.format(Locale.US,
@@ -760,29 +757,17 @@ public class JDvrFile {
                 total_size,duration(),total_size/188, getFirstSegmentId(), getLastSegmentId(),
                 (mLimitSize == Long.MAX_VALUE ? 0 : Math.abs(mLimitSize)),
                 (mLimitSeconds == Integer.MAX_VALUE ? 0 : Math.abs(mLimitSeconds)));
-        Thread worker = new Thread(() -> {
-            try (RandomAccessFile statStream = new RandomAccessFile(mStatPath, sync_mode ? "rws" : "rw")) {
-                statStream.setLength(0);
-                statStream.write(lines.getBytes(), 0, lines.length());
-            } catch (IOException e) {
-                Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
-            }
-        });
-        worker.start();
+        RandomAccessFile statStream = new RandomAccessFile(mStatPath, sync_mode ? "rws" : "rw");
+        statStream.setLength(0);
+        statStream.write(lines.getBytes(), 0, lines.length());
         return true;
     }
-    public boolean updateListFile(boolean sync_mode) {
+    public boolean updateListFile(boolean sync_mode) throws IOException {
         if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
         final String lines = mSegments.stream().map(JDvrSegment::toString).collect(Collectors.joining(""));
-        Thread worker = new Thread(() -> {
-            try (RandomAccessFile listStream = new RandomAccessFile(mListPath,sync_mode?"rws":"rw")) {
-                listStream.setLength(0);
-                listStream.write(lines.getBytes(),0,lines.length());
-            } catch (IOException e) {
-                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            }
-        });
-        worker.start();
+        RandomAccessFile listStream = new RandomAccessFile(mListPath,sync_mode?"rws":"rw");
+        listStream.setLength(0);
+        listStream.write(lines.getBytes(),0,lines.length());
         return true;
     }
     public static boolean isEffectiveLimitSize(long size) {

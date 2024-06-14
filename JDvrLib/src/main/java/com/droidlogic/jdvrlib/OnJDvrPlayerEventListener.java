@@ -13,6 +13,7 @@ public interface OnJDvrPlayerEventListener {
         public final static int NOTIFY_SKIPPING_PLAYING_STATE = 3004;
         public final static int NOTIFY_PAUSED_STATE = 3005;
         public final static int NOTIFY_STOPPING_STATE = 3006;
+        public final static int NOTIFY_DECODER_STOPPED = 3007;
         public final static int NOTIFY_DEBUG_MSG = 5001;
     }
     void onJDvrPlayerEvent(Message msg);

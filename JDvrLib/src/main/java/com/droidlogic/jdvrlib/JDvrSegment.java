@@ -9,6 +9,7 @@ import com.droidlogic.jdvrlib.JDvrCommon.*;
 import com.droidlogic.jdvrlib.JDvrRecorder.JDvrStreamInfo;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.io.StringReader;
@@ -45,6 +46,7 @@ class JDvrSegment {
     final private static String regex2 = ".*nb_pids.*";
     private int mProcessedLines = 0;
     private boolean mLastSegment = false;
+    private int mErrorFlag = 0x0;   // 0x1 for FileNotFoundException
     private final ArrayList<JDvrSegmentTimeOffsetIndex> mTimeOffsetIndexArray = new ArrayList<>();
     private final Comparator<JDvrSegmentTimeOffsetIndex> mIndexTimeCmp = Comparator.comparingLong(idx -> idx.time);
     private final Comparator<JDvrSegmentTimeOffsetIndex> mIndexOffsetCmp = Comparator.comparingLong(idx -> idx.offset);
@@ -275,6 +277,9 @@ class JDvrSegment {
                 }
                 mProcessedLines = lines.length;
             }
+        } catch (FileNotFoundException e) {
+            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+            mErrorFlag |= 0x1;
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             e.printStackTrace();
@@ -284,23 +289,17 @@ class JDvrSegment {
         }
         return mLoadLevel;
     }
-    public int write(byte[] buffer, int offset, int size) {
+    public int write(byte[] buffer, int offset, int size) throws IOException {
         if (mMode == 1) { throw new RuntimeException("Cannot do this under Playback situation"); }
         if (mLoadLevel < 2) {
             load(2);
         }
-        try {
-            mTsStream.seek(mTsStream.length());
-            mTsStream.write(buffer, offset, size);
-            if (mFirstWriteTimestamp == 0) {
-                mFirstWriteTimestamp = SystemClock.elapsedRealtime();
-            }
-            mLastWriteTimestamp = SystemClock.elapsedRealtime();
-        } catch (IOException e) {
-            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            e.printStackTrace();
-            return 0;
+        mTsStream.seek(mTsStream.length());
+        mTsStream.write(buffer, offset, size);
+        if (mFirstWriteTimestamp == 0) {
+            mFirstWriteTimestamp = SystemClock.elapsedRealtime();
         }
+        mLastWriteTimestamp = SystemClock.elapsedRealtime();
         return size;
     }
     public int writeIndex(byte[] buffer, int size) {
@@ -365,16 +364,9 @@ class JDvrSegment {
         if (mLoadLevel < 2) {
             load(2);
         }
-        int ret;
-        try {
-            mTsStream.seek(mLastReadOffset);
-            ret = mTsStream.read(buffer,offset,size);
-            mLastReadOffset = (ret == -1) ? mTsStream.length() : mLastReadOffset + ret;
-        } catch (IOException e) {
-            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            e.printStackTrace();
-            return 0;
-        }
+        mTsStream.seek(mLastReadOffset);
+        int ret = mTsStream.read(buffer,offset,size);
+        mLastReadOffset = (ret == -1) ? mTsStream.length() : mLastReadOffset + ret;
         return ret;
     }
     public void seek(long pos) {
@@ -509,6 +501,9 @@ class JDvrSegment {
             load(4);
         }
         return mTimeStreamIndexArray.get(0).pids;
+    }
+    public int error() {
+        return mErrorFlag;
     }
     // Private functions
     private JDvrSegmentTimeOffsetIndex parseTimeOffsetIndex(final String line) {
