@@ -242,7 +242,7 @@ public class JDvrRecorder {
         @Override
         public void onFilterEvent(Filter filter, FilterEvent[] filterEvents) {
             for (FilterEvent event : filterEvents) {
-                if (event instanceof TsRecordEvent) {
+                if (event instanceof TsRecordEvent && ((TsRecordEvent) event).getPts() != -1) {
                     TsRecordEvent recordEvent = (TsRecordEvent) event;
                     mSession.mTimestampOfLastDataReception = SystemClock.elapsedRealtime();
                     mSession.mTimestampForStreamOffReference = mSession.mTimestampOfLastDataReception;
