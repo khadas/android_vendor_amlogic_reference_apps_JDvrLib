@@ -593,8 +593,8 @@ AmDvr_Recorder_stop (
         return JDVRLIB_JNI_ERR;
     }
     JDvrRecorder* p = (JDvrRecorder*)*it;
-    int ret = p->stop();
-    return (ret == 0) ? JDVRLIB_JNI_OK : JDVRLIB_JNI_ERR;
+    bool ret = p->stop();
+    return ret ? JDVRLIB_JNI_OK : JDVRLIB_JNI_ERR;
 }
 
 // AmDvr_Player_*
