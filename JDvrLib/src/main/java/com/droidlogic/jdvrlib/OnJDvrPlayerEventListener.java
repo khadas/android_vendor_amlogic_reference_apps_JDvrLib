@@ -7,6 +7,7 @@ public interface OnJDvrPlayerEventListener {
         public final static int NOTIFY_PROGRESS = 2001;
         public final static int NOTIFY_EOS = 2002;
         public final static int NOTIFY_EDGE_LEAVING = 2003;
+        public final static int NOTIFY_CAS_METADATA = 2004;
         public final static int NOTIFY_INITIAL_STATE = 3001;
         public final static int NOTIFY_STARTING_STATE = 3002;
         public final static int NOTIFY_SMOOTH_PLAYING_STATE = 3003;

@@ -18,7 +18,12 @@ typedef enum {
 typedef struct {
     jobject                     tuner;      // should supply android.media.tv.tuner.Tuner
     am_dvr_file_handle          jdvrfile_handle;
-    jobject                     settings;   // should supply com.droidlogic.jdvrlib.JDvrRecorderSettings
+    int                         recorder_buffer_size;   // in bytes, 0 for using default value
+    int                         filter_buffer_size;     // in bytes, 0 for using default value
+    int                         segment_size;           // in bytes, 0 for using default value
+    bool                        encrypting;
+    int                         enc_mode;       // 1: "r2r" mode, 2: "tse" mode
+    int                         block_size;     // for "r2r" mode only
     on_recorder_event_callback  callback;
 } am_dvr_recorder_init_params;
 
@@ -301,6 +306,17 @@ AmDvr_File_getAudioMIMEType(
         int buf_len);
 
 /**
+ * @brief   Check if a recording is an encrypted one.
+ * @param   handle: A recording file handle
+ * @param[out]   pencrypted: is encrypted or not.
+ * @retval  JDVRLIB_JNI_OK if function succeeds, or JDVRLIB_JNI_ERR if any error.
+ */
+am_dvr_result
+AmDvr_File_isEncrypted(
+        am_dvr_file_handle handle,
+        uint8_t* pencrypted);
+
+/**
  * @brief   Create a new recorder.
  * @param   params: Initializing parameters.
  * @param[out] phandle: A pointer to the returned new recorder's handle.
@@ -376,6 +392,21 @@ AmDvr_Recorder_stop (
         am_dvr_recorder_handle handle);
 
 /**
+ * @brief   Send a message to recorder.
+ * @param   handle: The recorder handle.
+ * @param   msg: The message to be sent.
+ * @param   param1: Message-specific information. Data associated with the message.
+ * @param   param2: Additional message-specific information.
+ * @retval  JDVRLIB_JNI_OK if function succeeds, or JDVRLIB_JNI_ERR if any error.
+ */
+am_dvr_result
+AmDvr_Recorder_sendMessage (
+        am_dvr_recorder_handle handle,
+        uint16_t msg,
+        uint64_t param1,
+        uint64_t param2);
+
+/**
  * @brief   Create a new player.
  * @param params: Initialize parameters.
  * @param[out] phandle: Return the new player's handle.
@@ -448,6 +479,21 @@ am_dvr_result
 AmDvr_Player_setSpeed (
         am_dvr_player_handle handle,
         double speed);
+
+/**
+ * @brief   Send a message to player.
+ * @param   handle: The player handle.
+ * @param   msg: The message to be sent.
+ * @param   param1: Message-specific information. Data associated with the message.
+ * @param   param2: Additional message-specific information.
+ * @retval  JDVRLIB_JNI_OK if function succeeds, or JDVRLIB_JNI_ERR if any error.
+ */
+am_dvr_result
+AmDvr_Player_sendMessage (
+        am_dvr_player_handle handle,
+        uint16_t msg,
+        uint64_t param1,
+        uint64_t param2);
 
 /**
  * @brief   Delete the record file.

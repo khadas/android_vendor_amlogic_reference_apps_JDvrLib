@@ -36,6 +36,9 @@ public class JDvrFile {
         int last_segment_id;
         long limit_size;
         int limit_duration;
+        boolean encrypted;
+        int enc_mode;
+        int block_size;
     }
     final static private String TAG = JDvrFile.class.getSimpleName();
     final private String mPathPrefix;
@@ -60,6 +63,12 @@ public class JDvrFile {
     private int mLastLoadedSegmentId = -1;
     private long mPlayingTime = 0L;     // in ms
     private long mLastPts = 0L;
+    private String mCurrCASMetaData = "";
+    private String mPrevCASMetaData = "";
+    // Drm related
+    private boolean mEncrypted = false;
+    private int mEncMode = 0;
+    private int mBlockSize = 0;
 
     // Public APIs
     /**
@@ -206,6 +215,9 @@ public class JDvrFile {
             if (info != null) {
                 mLimitSize = (info.limit_size > 0 ? info.limit_size : Long.MAX_VALUE);
                 mLimitSeconds = (info.limit_duration > 0 ? info.limit_duration : Integer.MAX_VALUE);
+                mEncrypted = info.encrypted;
+                mEncMode = info.enc_mode;
+                mBlockSize = info.block_size;
             }
         }
         return true;
@@ -520,6 +532,15 @@ public class JDvrFile {
         JDvrSegment seg = mSegments.stream().filter(s -> (s.id() == mSegmentIdBeingRead)).findFirst().orElse(null);
         return (seg != null) ? seg.getAudioFormat() : JDvrAudioFormat.AUDIO_FORMAT_UNDEFINED;
     }
+    public void configDrm(boolean encrypted, int enc_mode, int block_size) {
+        mEncrypted = encrypted;
+        mEncMode = enc_mode;
+        mBlockSize = block_size;
+        Log.d(TAG,"DRM configDrm Encrypted:"+mEncrypted+", EncMode:"+mEncMode+", BlockSize:"+mBlockSize);
+    }
+    public boolean isEncrypted() {
+        return mEncrypted;
+    }
 
     // Private APIs
     public int write(byte[] buffer, int offset, int size, long pts, boolean is_iframe) throws IOException {
@@ -576,19 +597,21 @@ public class JDvrFile {
             final boolean cond2 = mPidHasChanged;
             if (cond1 || cond2) {
                 final String streamStr = mCurrentRecordingStreams.stream().map(Object::toString).collect(Collectors.joining(","));
+                final String cas_part = (mCurrCASMetaData.length()>0) ? ", \"cas_metadata\":\""+mCurrCASMetaData+"\"" : "";
                 final String line = String.format(Locale.US,
-                        "{\"time\":%d, \"time_offset_from_origin\":%d, \"id\":%d, \"nb_pids\":%d, \"pids\":[%s]}\n",
-                        timeOffsetOfSegment,timeOffsetFromOrigin,currSegment.id(),mCurrentRecordingStreams.size(),streamStr);
+                        "{\"time\":%d, \"time_offset_from_origin\":%d, \"id\":%d, \"nb_pids\":%d, \"pids\":[%s]%s}\n",
+                        timeOffsetOfSegment,timeOffsetFromOrigin,currSegment.id(),mCurrentRecordingStreams.size(),streamStr,cas_part);
                 currSegment.writeIndex(line.getBytes(),line.length());
                 mPidHasChanged = false;
             }
             final boolean cond3 = (newSize <= mLimitSize);
-            final boolean cond4 = is_iframe;
-            final boolean cond5 = (curTs - mTimestampOfLastWriteIndex >= mMinIndexInterval);
-            if (cond1 || (cond3 && (cond4 || cond5))) {
-                final String line = String.format(Locale.US,"{\"time\":%d, \"offset\":%d, \"pts\":%d, \"iframe_size\":%d}\n",
-                        timeOffsetOfSegment,currSegment.size(),pts,(is_iframe?size:0));
+            final boolean cond4 = (curTs - mTimestampOfLastWriteIndex >= mMinIndexInterval);
+            if (cond1 || (cond3 && (is_iframe || cond4))) {
+                final String cas_part = (!mCurrCASMetaData.equals(mPrevCASMetaData)) ? ", \"cas_metadata\":\""+mCurrCASMetaData+"\"" : "";
+                final String line = String.format(Locale.US,"{\"time\":%d, \"offset\":%d, \"pts\":%d, \"iframe_size\":%d%s}\n",
+                        timeOffsetOfSegment,currSegment.size(),pts,(is_iframe?size:0),cas_part);
                 currSegment.writeIndex(line.getBytes(), line.length());
+                mPrevCASMetaData = mCurrCASMetaData;
                 mTimestampOfLastWriteIndex = curTs;
                 mPtsOfLastWriteIndex = pts;
                 updateStatFile(false);
@@ -755,11 +778,14 @@ public class JDvrFile {
     private boolean updateStatFile(boolean sync_mode) throws IOException {
         if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
         final long total_size = size();
+        final String drmPart = mEncrypted ? ((mEncMode == 1) ? String.format(Locale.US,", \"encrypted\":true, \"enc_mode\":%d, \"block_size\":%d",mEncMode,mBlockSize)
+                : String.format(Locale.US,", \"encrypted\":true, \"enc_mode\":%d",mEncMode)) : "";
         final String lines = String.format(Locale.US,
-                "{\"size\":%d, \"duration\":%d, \"packets\":%d, \"first_segment_id\":%d, \"last_segment_id\":%d, \"limit_size\":%d, \"limit_duration\":%d}\n",
+                "{\"size\":%d, \"duration\":%d, \"packets\":%d, \"first_segment_id\":%d, \"last_segment_id\":%d, \"limit_size\":%d, \"limit_duration\":%d%s}\n",
                 total_size,duration(),total_size/188, getFirstSegmentId(), getLastSegmentId(),
                 (mLimitSize == Long.MAX_VALUE ? 0 : Math.abs(mLimitSize)),
-                (mLimitSeconds == Integer.MAX_VALUE ? 0 : Math.abs(mLimitSeconds)));
+                (mLimitSeconds == Integer.MAX_VALUE ? 0 : Math.abs(mLimitSeconds)),
+                drmPart);
         try (RandomAccessFile statStream = new RandomAccessFile(mStatPath, sync_mode ? "rws" : "rw")) {
             statStream.setLength(0);
             statStream.write(lines.getBytes(), 0, lines.length());
@@ -801,6 +827,27 @@ public class JDvrFile {
         } else {
             Log.d(TAG, "segments size:0");
         }
+    }
+    public void updateCASMetaData(String message) {
+        if (message.length() > 0) {
+            mCurrCASMetaData = message;
+        }
+    }
+    public String getCASMetaDataOf(long timeOffsetFromOrigin) {
+        if (mType < 2) { throw new RuntimeException("Cannot do this under Recording situation"); }
+        final int segIdx = segmentsIndexOf(timeOffsetFromOrigin);
+        if (segIdx == -1) {
+            Log.e(TAG,"Cannot get segment for time "+timeOffsetFromOrigin);
+            return null;
+        }
+        final JDvrSegment currSeg = mSegments.get(segIdx);
+        final long segTimeOffset = Math.max(timeOffsetFromOrigin-currSeg.getStartTime(),0);
+        String metadata = currSeg.getCASMetaDataOf(segTimeOffset);
+        if (metadata != null) {
+            return metadata;
+        }
+        metadata = currSeg.getInitialCASMetaData();
+        return  metadata;
     }
 
     // Private functions
@@ -937,6 +984,15 @@ public class JDvrFile {
                         break;
                     case "last_segment_id":
                         info.last_segment_id = reader.nextInt();
+                        break;
+                    case "encrypted":
+                        info.encrypted = reader.nextBoolean();
+                        break;
+                    case "enc_mode":
+                        info.enc_mode = reader.nextInt();
+                        break;
+                    case "block_size":
+                        info.block_size = reader.nextInt();
                         break;
                     default:
                         reader.skipValue();

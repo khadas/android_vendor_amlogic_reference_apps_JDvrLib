@@ -57,18 +57,21 @@ class JDvrSegment {
         long offset;
         long pts;
         int iframe_size;
+        String cas_metadata;
 
         public JDvrSegmentTimeOffsetIndex(long time, long offset, long pts) {
             this.time = time;
             this.offset = offset;
             this.pts = pts;
             this.iframe_size = 0;
+            this.cas_metadata = null;
         }
-        public JDvrSegmentTimeOffsetIndex(long time, long offset, long pts, int iframe_size) {
+        public JDvrSegmentTimeOffsetIndex(long time, long offset, long pts, int iframe_size, String cas_metadata) {
             this.time = time;
             this.offset = offset;
             this.pts = pts;
             this.iframe_size = iframe_size;
+            this.cas_metadata = cas_metadata;
         }
     }
     private static class JDvrSegmentTimeStreamIndex {
@@ -76,12 +79,14 @@ class JDvrSegment {
         long timeOffsetFromOrigin;
         int id;
         ArrayList<JDvrStreamInfo> pids;
+        String cas_metadata;
 
-        public JDvrSegmentTimeStreamIndex(long time, long timeOffsetFromOrigin, int id, ArrayList<JDvrStreamInfo> pids) {
+        public JDvrSegmentTimeStreamIndex(long time, long timeOffsetFromOrigin, int id, ArrayList<JDvrStreamInfo> pids, String cas_metadata) {
             this.time = time;
             this.timeOffsetFromOrigin = timeOffsetFromOrigin;
             this.id = id;
             this.pids = pids;
+            this.cas_metadata = cas_metadata;
         }
     }
 
@@ -312,6 +317,7 @@ class JDvrSegment {
         long timeOffsetFromOrigin = -1;
         long offset = -1;
         int iframe_size = 0;
+        String cas_metadata = null;
         try {
             reader.beginObject();
             while (reader.hasNext()) {
@@ -329,6 +335,9 @@ class JDvrSegment {
                     case "iframe_size":
                         iframe_size = reader.nextInt();
                         break;
+                    case "cas_metadata":
+                        cas_metadata = reader.nextString();
+                        break;
                     default:
                         reader.skipValue();
                         break;
@@ -342,7 +351,7 @@ class JDvrSegment {
         if (timeOffset >= 0) {
             mDuration = timeOffset;
             if (offset >= 0) {
-                mTimeOffsetIndexArray.add(new JDvrSegmentTimeOffsetIndex(timeOffset,offset,0L,iframe_size));
+                mTimeOffsetIndexArray.add(new JDvrSegmentTimeOffsetIndex(timeOffset,offset,0L,iframe_size,cas_metadata));
             }
         }
         if (timeOffsetFromOrigin > 0 && mStartTime == 0) {
@@ -500,6 +509,27 @@ class JDvrSegment {
     public int error() {
         return mErrorFlag;
     }
+    public String getInitialCASMetaData() {
+        if (mTimeStreamIndexArray.size() > 0) {
+            final JDvrSegmentTimeStreamIndex idx0 = mTimeStreamIndexArray.get(0);
+            if (idx0.cas_metadata != null && idx0.cas_metadata.length() > 0) {
+                return mTimeStreamIndexArray.get(0).cas_metadata;
+            }
+        }
+        JDvrSegmentTimeOffsetIndex idx1 = mTimeOffsetIndexArray.stream()
+                .filter(i -> i.cas_metadata != null && i.cas_metadata.length() > 0)
+                .findFirst().orElse(null);
+        return (idx1 != null) ? idx1.cas_metadata : null;
+    }
+    public String getCASMetaDataOf(long timeOffset) {
+        if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
+        final int arr_size = mTimeOffsetIndexArray.size();
+        final int pos = IntStream.range(0,arr_size).map(i -> arr_size-i-1).filter(i -> {
+            final JDvrSegmentTimeOffsetIndex idx = mTimeOffsetIndexArray.get(i);
+            return idx.time <= timeOffset && idx.cas_metadata != null && idx.cas_metadata.length()>0;
+        }).findFirst().orElse(-1);
+        return (pos >= 0) ? mTimeOffsetIndexArray.get(pos).cas_metadata : null;
+    }
     // Private functions
     private JDvrSegmentTimeOffsetIndex parseTimeOffsetIndex(final String line) {
         try {
@@ -508,6 +538,7 @@ class JDvrSegment {
             long offset = -1;
             long pts = 0;
             int iframe_size = 0;
+            String cas_metadata = "";
             reader.beginObject();
             while (reader.hasNext()) {
                 String name = reader.nextName();
@@ -524,6 +555,9 @@ class JDvrSegment {
                     case "iframe_size":
                         iframe_size = reader.nextInt();
                         break;
+                    case "cas_metadata":
+                        cas_metadata = reader.nextString();
+                        break;
                     default:
                         reader.skipValue();
                         break;
@@ -531,7 +565,7 @@ class JDvrSegment {
             }
             reader.endObject();
             if (timeOffset >= 0 && offset >= 0) {
-                return new JDvrSegmentTimeOffsetIndex(timeOffset,offset,pts,iframe_size);
+                return new JDvrSegmentTimeOffsetIndex(timeOffset,offset,pts,iframe_size,cas_metadata);
             }
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
@@ -545,6 +579,7 @@ class JDvrSegment {
         long timeOffsetFromOrigin = -1;
         int id = -1;
         ArrayList<JDvrStreamInfo> pids = new ArrayList<>();
+        String cas_metadata = "";
         try {
             reader.beginObject();
             while (reader.hasNext()) {
@@ -590,6 +625,9 @@ class JDvrSegment {
                         }
                         reader.endArray();
                         break;
+                    case "cas_metadata":
+                        cas_metadata = reader.nextString();
+                        break;
                     default:
                         reader.skipValue();
                         break;
@@ -597,7 +635,7 @@ class JDvrSegment {
             }
             reader.endObject();
             if (timeOffset >= 0 && timeOffsetFromOrigin >= 0 && pids.size() > 0) {
-                return new JDvrSegmentTimeStreamIndex(timeOffset,timeOffsetFromOrigin,id,pids);
+                return new JDvrSegmentTimeStreamIndex(timeOffset,timeOffsetFromOrigin,id,pids,cas_metadata);
             }
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);

@@ -59,6 +59,7 @@ public:
     int getAudioMIMEType(char* buf, int buf_len);
     void close();
     static bool remove(jstring path_prefix);
+    bool isEncrypted();
 
     jobject getJObject() { return mJavaJDvrFile; }
 
@@ -69,7 +70,9 @@ private:
 class JDvrRecorder
 {
 public:
-    JDvrRecorder(jobject tuner, jobject file, jobject settings, on_recorder_event_callback callback);
+    JDvrRecorder(jobject tuner, jobject file, int recorder_buffer_size, int filter_buffer_size,
+            int segment_size, bool encrypting, int enc_mode, int block_size,
+            on_recorder_event_callback callback);
     virtual ~JDvrRecorder();
 
     bool addStream(int pid, int type, int format);
@@ -77,12 +80,14 @@ public:
     bool start();
     bool pause();
     bool stop();
+    bool sendMessage(uint16_t msg, uint64_t param1, uint64_t param2);
 
     void callback(am_dvr_recorder_event,void*);
     jobject getJObject() { return mJavaJDvrRecorder; }
 
 private:
     jobject mJavaJDvrRecorder;
+    jobject mSettings;
     on_recorder_event_callback mCallback;
 };
 
@@ -97,6 +102,7 @@ public:
     bool stop();
     bool seek(int seconds);
     bool setSpeed(double speed);
+    bool sendMessage(uint16_t msg, uint64_t param1, uint64_t param2);
 
     void callback(am_dvr_player_event,void*);
     jobject getJObject() { return mJavaJDvrPlayer; }

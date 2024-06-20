@@ -44,6 +44,7 @@ typedef enum {
     AM_DVR_PLAYER_EVENT_PROGRESS                = 2001, /**< It happens every second while a playback is running with additional progress information. Refer to am_dvr_playback_progress*/
     AM_DVR_PLAYER_EVENT_EOS                     = 2002, /**< It happens when player reaches to the end of a recording*/
     AM_DVR_PLAYER_EVENT_EDGE_LEAVING            = 2003, /**< It happens when player stays at the earliest segment which is about to be removed due to size limitation of a timeshift recording. Under such condition, player will jump to the next segment and meanwhile notify this event*/
+    AM_DVR_PLAYER_EVENT_CAS_METADATA            = 2004, /**< */
     AM_DVR_PLAYER_EVENT_INITIAL_STATE           = 3001, /**< It happens when player changes to INITIAL state*/
     AM_DVR_PLAYER_EVENT_STARTING_STATE          = 3002, /**< It happens when player changes to STARTING state*/
     AM_DVR_PLAYER_EVENT_SMOOTH_PLAYING_STATE    = 3003, /**< It happens when player changes to SMOOTH_PLAYING state*/

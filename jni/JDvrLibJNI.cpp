@@ -18,11 +18,6 @@ AmDvr_registerJNI(JNIEnv *env)
     if (env == nullptr) {
         return JDVRLIB_JNI_ERR;
     }
-    //JavaVM *jvm = nullptr;
-    //jint ret = env->GetJavaVM(&jvm);
-    //if (ret == JNI_OK) {
-    //    Loader::setJavaVM(jvm);
-    //}
     Loader::initJDvrLibJNI(env);
     return JDVRLIB_JNI_OK;
 }
@@ -463,6 +458,21 @@ AmDvr_File_getAudioMIMEType(
     return (ret>0) ? JDVRLIB_JNI_OK : JDVRLIB_JNI_ERR;
 }
 
+am_dvr_result
+AmDvr_File_isEncrypted(
+        am_dvr_file_handle handle,
+        uint8_t* pencrypted)
+{
+    auto it = find(vecDvrFiles.begin(),vecDvrFiles.end(),handle);
+    if (it == vecDvrFiles.end()) {
+        ALOGE("%s, given handle %p is invalid",__func__,handle);
+        return JDVRLIB_JNI_ERR;
+    }
+    JDvrFile* p = (JDvrFile*)*it;
+    *pencrypted = (uint8_t)p->isEncrypted();
+    return JDVRLIB_JNI_OK;
+}
+
 // AmDvr_Recorder_*
 am_dvr_result
 AmDvr_Recorder_create (
@@ -481,7 +491,9 @@ AmDvr_Recorder_create (
         return JDVRLIB_JNI_ERR;
     }
     JDvrFile* p = (JDvrFile*)*it;
-    auto handle = new JDvrRecorder(params->tuner,p->getJObject(),params->settings,params->callback);
+    auto handle = new JDvrRecorder(params->tuner, p->getJObject(),
+            params->recorder_buffer_size, params->filter_buffer_size, params->segment_size,
+            params->encrypting, params->enc_mode, params->block_size, params->callback);
     if (handle == nullptr) {
         *phandle = nullptr;
         return JDVRLIB_JNI_ERR;
@@ -594,6 +606,24 @@ AmDvr_Recorder_stop (
     }
     JDvrRecorder* p = (JDvrRecorder*)*it;
     bool ret = p->stop();
+    return ret ? JDVRLIB_JNI_OK : JDVRLIB_JNI_ERR;
+}
+
+am_dvr_result
+AmDvr_Recorder_sendMessage (
+        am_dvr_recorder_handle handle,
+        uint16_t msg,
+        uint64_t param1,
+        uint64_t param2)
+{
+    ALOGD("%s, enter",__func__);
+    auto it = find(vecDvrRecorders.begin(),vecDvrRecorders.end(),handle);
+    if (it == vecDvrRecorders.end()) {
+        ALOGE("%s, given handle %p is invalid",__func__,handle);
+        return JDVRLIB_JNI_ERR;
+    }
+    JDvrRecorder* p = (JDvrRecorder*)*it;
+    bool ret = p->sendMessage(msg,param1,param2);
     return ret ? JDVRLIB_JNI_OK : JDVRLIB_JNI_ERR;
 }
 
@@ -726,6 +756,24 @@ AmDvr_Player_setSpeed (
     }
     JDvrPlayer* p = (JDvrPlayer*)*it;
     bool ret = p->setSpeed(speed);
+    return ret ? JDVRLIB_JNI_OK : JDVRLIB_JNI_ERR;
+}
+
+am_dvr_result
+AmDvr_Player_sendMessage (
+        am_dvr_player_handle handle,
+        uint16_t msg,
+        uint64_t param1,
+        uint64_t param2)
+{
+    ALOGD("%s, enter",__func__);
+    auto it = find(vecDvrPlayers.begin(),vecDvrPlayers.end(),handle);
+    if (it == vecDvrPlayers.end()) {
+        ALOGE("%s, given handle %p is invalid",__func__,handle);
+        return JDVRLIB_JNI_ERR;
+    }
+    JDvrPlayer* p = (JDvrPlayer*)*it;
+    bool ret = p->sendMessage(msg,param1,param2);
     return ret ? JDVRLIB_JNI_OK : JDVRLIB_JNI_ERR;
 }
 

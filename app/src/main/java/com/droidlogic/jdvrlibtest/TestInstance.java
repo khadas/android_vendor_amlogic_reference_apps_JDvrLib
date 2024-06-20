@@ -57,16 +57,7 @@ public class TestInstance implements OnTuneEventListener,
     private HandlerThread mHandlerThread = null;
     final private Handler mUiHandler;
     private JDvrRecorder mJDvrRecorder;
-    JDvrRecorderSettings mJDvrRecorderSettings = JDvrRecorderSettings
-            .builder()
-            .setDataFormat(DvrSettings.DATA_FORMAT_TS)
-                .setLowThreshold(100)
-                .setHighThreshold(900)
-                .setPacketSize(188)
-                .setRecorderBufferSize(10*1024*1024)
-                .setFilterBufferSize(1024*1024)
-                .setSegmentSize(30*1024*1024)
-                .build();
+    JDvrRecorderSettings mJDvrRecorderSettings = new JDvrRecorderSettings();
     JDvrPlayerSettings mJDvrPlayerSettings = JDvrPlayerSettings.builder().build();
     private boolean mLocked = false;
     private final String mFolder = "/storage/emulated/0/Recordings";

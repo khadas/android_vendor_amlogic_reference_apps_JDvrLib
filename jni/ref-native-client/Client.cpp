@@ -187,7 +187,6 @@ static jint native_prepareRecorder(JNIEnv *env, jobject jTestInstance, jint rec_
     am_dvr_recorder_init_params params;
     params.tuner = gTunerForRecording;
     params.jdvrfile_handle = fhdl1;
-    params.settings = gJDvrRecorderSettings;
     params.callback = ref_on_recorder_event_callback;
     AmDvr_Recorder_create(&params,&rhdl1);
     gRecorderHandle = rhdl1;
@@ -213,7 +212,6 @@ static jint native_prepareTimeshiftRecorder(JNIEnv *env, jobject jTestInstance)
     am_dvr_recorder_init_params params;
     params.tuner = gTunerForRecording;
     params.jdvrfile_handle = fhdl1;
-    params.settings = gJDvrRecorderSettings;
     params.callback = ref_on_recorder_event_callback;
     AmDvr_Recorder_create(&params,&rhdl1);
     gRecorderHandle = rhdl1;

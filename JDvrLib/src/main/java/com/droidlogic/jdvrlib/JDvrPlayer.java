@@ -1,5 +1,7 @@
 package com.droidlogic.jdvrlib;
 
+import static com.droidlogic.jdvrlib.JDvrCommon.JDvrStreamType.STREAM_TYPE_OTHER;
+
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
@@ -18,6 +20,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.Executor;
+import java.util.stream.IntStream;
 
 public class JDvrPlayer {
     private static class JDvrPlaybackSession {
@@ -51,6 +54,11 @@ public class JDvrPlayer {
         private boolean mVideoDecoderInitReceived = false;
         private boolean mAudioDecoderInitReceived = false;
         private boolean mFatalIOError = false;
+        private boolean mIsEncryptedRecording;
+        private boolean mDTVKitPMTAcquired = false;
+        private boolean mCASReady = false;
+        private boolean mStartingPhaseSeek1Done = false;
+        private boolean mStartingPhaseSeek2Done = false;
 
         public JDvrPlaybackSession() {
             mSessionNumber = JDvrCommon.generateSessionNumber();
@@ -60,11 +68,13 @@ public class JDvrPlayer {
         }
     }
     private static class JDvrPlaybackStatus {
-        public final static int CONTROLLER_STATUS_TO_START  = 1;
-        public final static int CONTROLLER_STATUS_TO_PAUSE  = 2;
-        public final static int CONTROLLER_STATUS_TO_EXIT   = 3;
-        public final static int CONTROLLER_STATUS_TO_SET_SPEED  = 4;
-        public final static int CONTROLLER_STATUS_TO_SEEK   = 5;
+        public final static int CONTROLLER_STATUS_TO_START  = 0x200;
+        public final static int CONTROLLER_STATUS_TO_PAUSE  = 0x201;
+        public final static int CONTROLLER_STATUS_TO_EXIT   = 0x202;
+        public final static int CONTROLLER_STATUS_TO_SET_SPEED  = 0x203;
+        public final static int CONTROLLER_STATUS_TO_SEEK   = 0x204;
+        public final static int DTVKIT_STATUS_PMT_ACQUIRED = 0x210;
+        public final static int CAS_STATUS_READY = 0x211;
     }
     public static class JDvrPlaybackProgress {
         public int sessionNumber;
@@ -117,6 +127,7 @@ public class JDvrPlayer {
     private long mEndTime = 0L;
     private long mPlayingTime = 0L;
     private int mLastIframeSize = 0;
+    private Message mLastNotifiedCASMsg = null;
 
     // Callbacks
     private final Handler.Callback mPlaybackCallback = message -> {
@@ -139,6 +150,12 @@ public class JDvrPlayer {
             mSession.mControllerToPause = (mSession.mTargetSpeed == 0.0d);
         } else if (message.what == JDvrPlaybackStatus.CONTROLLER_STATUS_TO_SEEK) {
             mSession.mTargetSeekPos = (Integer) message.obj;
+        } else if (message.what == JDvrPlaybackStatus.DTVKIT_STATUS_PMT_ACQUIRED) {
+            mSession.mDTVKitPMTAcquired = true;
+            Log.d(TAG,"DTVKIT_STATUS_PMT_ACQUIRED is received");
+        } else if (message.what == JDvrPlaybackStatus.CAS_STATUS_READY) {
+            mSession.mCASReady = true;
+            Log.d(TAG,"CAS_STATUS_READY is received");
         }
         return false;
     };
@@ -305,6 +322,7 @@ public class JDvrPlayer {
         mASPlayer.addPlaybackListener(mTsPlaybackListener);
         Log.d(TAG,"calling ASPlayer.flushDvr at "+JDvrCommon.getCallerInfo(3));
         mASPlayer.flushDvr();
+        mSession.mIsEncryptedRecording = mJDvrFile.isEncrypted();
         mPlaybackThread.start();
         mPlaybackHandler = new Handler(mPlaybackThread.getLooper(),mPlaybackCallback);
         mPlaybackHandler.post(mStateMachineRunnable);
@@ -387,6 +405,17 @@ public class JDvrPlayer {
         Log.d(TAG,"JDvrLibAPI JDvrPlayer.seek to "+seconds+"s");
         return innerSeek(seconds);
     }
+    /**
+     * Send a message to player.
+     *
+     * @param msg the message to be sent.
+     * @return true if operation is successful, or false if there is any problem.
+     */
+    public boolean sendMessage (final Message msg) {
+        Log.d(TAG, "JDvrLibAPI JDvrPlayer.sendMessage what:"+msg.what+", arg1:"+msg.arg1+", arg2:"+msg.arg2);
+        mPlaybackHandler.sendMessage(msg);
+        return true;
+    }
 
     // Private APIs
 
@@ -419,7 +448,8 @@ public class JDvrPlayer {
             final boolean cond4 = (mSession.mTargetSpeed == 0.0d);
             final boolean cond5 = mSession.mFirstAudioFrameReceived;
             final boolean cond6 = mSession.mIsStopping;
-            if (cond1 || cond5) {
+            final boolean cond7 = mSession.mDTVKitPMTAcquired;
+            if (cond7 && (cond1 || cond5)) {
                 if (cond2) {
                     mSession.mState = JDvrPlaybackSession.SMOOTH_PLAYING_STATE;
                     Log.i(TAG, "State transition: STARTING => SMOOTH_PLAYING");
@@ -562,13 +592,25 @@ public class JDvrPlayer {
         final boolean cond3 = !mSession.mRecordingIsUpdatedLately;
         final boolean cond4 = (mSession.mTargetSeekPos != null);
         final boolean cond5 = mSession.mControllerToExit;
-        if (cond4) {
+        final boolean cond6 = mSession.mIsEncryptedRecording;
+        final boolean cond7 = mSession.mDTVKitPMTAcquired;
+        final boolean cond8 = mSession.mCASReady;
+        final boolean cond9 = !mSession.mStartingPhaseSeek1Done;
+        final boolean cond10 = !mSession.mStartingPhaseSeek2Done;
+        if (cond4 && (cond9 || (cond10 && cond7 && cond8)) ) {
             Log.d(TAG, "calling ASPlayer.flushDvr at " + JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
             mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
-            Log.d(TAG,"Seek to "+mSession.mTargetSeekPos+"s in starting phase");
+            if (cond9) {
+                Log.d(TAG,"First seek to "+mSession.mTargetSeekPos+"s in starting phase");
+                mSession.mStartingPhaseSeek1Done = true;
+            } else {
+                Log.d(TAG,"Second seek to "+mSession.mTargetSeekPos+"s in starting phase");
+                mSession.mStartingPhaseSeek2Done = true;
+                notifyCASMetadata(mSession.mTargetSeekPos*1000);
+                mSession.mTargetSeekPos = null;
+            }
             mPendingInputBuffer = null;
-            mSession.mTargetSeekPos = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
         }
         final boolean isAudioOnly = (mJDvrFile.getVideoPID() == 0x1fff);
@@ -577,7 +619,9 @@ public class JDvrPlayer {
         }
         int n = 0;
         if ((!isAudioOnly && cond2) || (isAudioOnly && cond1)) {
-            n = injectData(READ_LEN);
+            if (!cond6 || !(cond7 && !cond8)) {
+                n = injectData(READ_LEN);
+            }
         }
         if (cond3 && n == -1) {
             mSession.mIsEOS = true;
@@ -646,6 +690,7 @@ public class JDvrPlayer {
         if (mSession.mTimestampOfLastProgressNotify == 0
                 || curTs >= mSession.mTimestampOfLastProgressNotify + interval1) {
             notifyProgress();
+            notifyCASMetadata(-1);
             mSession.mTimestampOfLastProgressNotify = curTs;
             checkLastModifiedTime();
         }
@@ -741,6 +786,7 @@ public class JDvrPlayer {
         if (mSession.mTimestampOfLastProgressNotify == 0
                 || curTs >= mSession.mTimestampOfLastProgressNotify + interval1) {
             notifyProgress();
+            notifyCASMetadata(-1);
             mSession.mTimestampOfLastProgressNotify = curTs;
             checkLastModifiedTime();
         }
@@ -820,6 +866,7 @@ public class JDvrPlayer {
         if (mSession.mTimestampOfLastProgressNotify == 0
                 || curTs >= mSession.mTimestampOfLastProgressNotify + interval1) {
             notifyProgress();
+            notifyCASMetadata(-1);
             mSession.mTimestampOfLastProgressNotify = curTs;
             checkLastModifiedTime();
         }
@@ -866,6 +913,17 @@ public class JDvrPlayer {
             //Log.d(TAG,"injectData, JDvrFile.read returns: "+len);
             if (n == 0 || n == -1) {
                 return n;
+            }
+            if (!mSession.mDTVKitPMTAcquired) { // Only inject PSI unless PMT is acquired
+                ArrayList<JDvrRecorder.JDvrStreamInfo> streams = new ArrayList<>(mJDvrFile.getStreamsInfoAt(0));
+                streams.removeIf(s->s.type==STREAM_TYPE_OTHER);
+                IntStream.range(0,len/188).filter(i -> {
+                    final boolean cond1 = (buffer[i*188] == 0x47);
+                    final int pid = ((buffer[i*188+1]&0x1f)<<8)+(buffer[i*188+2]&0xff);
+                    final boolean cond2 = streams.stream().anyMatch(s -> s.pid == pid);
+                    return cond1 && cond2;
+                }).forEach(i -> { buffer[i*188+1]=(byte)0x1f; buffer[i*188+2]=(byte)0xff; });
+                Log.d(TAG,"Nullify "+len+" bytes, "+len/188+" packets");
             }
             mPendingInputBuffer = new InputBuffer(buffer, 0, n);
         }
@@ -936,6 +994,26 @@ public class JDvrPlayer {
         msg.what = JDvrPlayerEvent.NOTIFY_PROGRESS;
         msg.obj = progress;
         onJDvrPlayerEvent(msg);
+    }
+    private void notifyCASMetadata(long time) {
+        if (!mSession.mIsEncryptedRecording) {
+            return;
+        }
+        final long playingTime = (time < 0) ? mJDvrFile.getPlayingTime() : time;
+        if (playingTime == -1) {
+            Log.w(TAG,"Failed to get playing time, so skip notifying progress this time");
+            return;
+        }
+        final String metadata = mJDvrFile.getCASMetaDataOf(playingTime);
+        if (metadata != null && (mLastNotifiedCASMsg == null || !metadata.equals(mLastNotifiedCASMsg.obj))) {
+            Message msg = new Message();
+            msg.what = JDvrPlayerEvent.NOTIFY_CAS_METADATA;
+            msg.arg1 = (int)playingTime;
+            msg.obj = metadata;
+            Log.d(TAG,"notifyCASMetadata("+time+") playingTime:"+playingTime+", metadata:"+metadata);
+            onJDvrPlayerEvent(msg);
+            mLastNotifiedCASMsg = msg;
+        }
     }
     private void checkLastModifiedTime() {
         String statPath = mJDvrFile.getPathPrefix()+".stat";

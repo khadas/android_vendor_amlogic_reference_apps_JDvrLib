@@ -3,90 +3,29 @@ package com.droidlogic.jdvrlib;
 import android.media.tv.tuner.dvr.DvrSettings;
 
 public class JDvrRecorderSettings {
-    private final int mStatusMask;
-    private final long mLowThreshold;
-    private final long mHighThreshold;
-    private final long mPacketSize;
-    private final int mDataFormat;
-
-    public int mRecorderBufferSize;
-    public int mFilterBufferSize;
-    public int mSegmentSize;
-
-    private JDvrRecorderSettings(int statusMask, long lowThreshold,
-                                 long highThreshold, long packetSize,
-                                 int dataFormat,
-                                 int recorderBufferSize, int filterBufferSize,
-                                 int segmentSize
-    ) {
-        mStatusMask = statusMask;
-        mLowThreshold = lowThreshold;
-        mHighThreshold = highThreshold;
-        mPacketSize = packetSize;
-        mDataFormat = dataFormat;
-        mRecorderBufferSize = recorderBufferSize;
-        mFilterBufferSize = filterBufferSize;
-        mSegmentSize = segmentSize;
-    }
-    public static Builder builder() {
-        return new Builder();
-    }
-    public static final class Builder {
-        private int mStatusMask;
-        private long mLowThreshold = 250L;
-        private long mHighThreshold = 750L;
-        private long mPacketSize = 188L;
-        private int mDataFormat = DvrSettings.DATA_FORMAT_TS;
-        private int mRecorderBufferSize = 188 * 32768;
-        private int mFilterBufferSize = 188 * 4096;
-        private int mSegmentSize = 30 * 1024 * 1024;
-
-        public Builder setStatusMask(int statusMask) {
-            this.mStatusMask = statusMask;
-            return this;
-        }
-        public Builder setLowThreshold(long lowThreshold) {
-            this.mLowThreshold = lowThreshold;
-            return this;
-        }
-        public Builder setHighThreshold(long highThreshold) {
-            this.mHighThreshold = highThreshold;
-            return this;
-        }
-        public Builder setPacketSize(long packetSize) {
-            this.mPacketSize = packetSize;
-            return this;
-        }
-        public Builder setDataFormat(int dataFormat) {
-            this.mDataFormat = dataFormat;
-            return this;
-        }
-        public Builder setRecorderBufferSize(int size) {
-            this.mRecorderBufferSize = size;
-            return this;
-        }
-        public Builder setSegmentSize(int size) {
-            this.mSegmentSize = size;
-            return this;
-        }
-        public Builder setFilterBufferSize(int size) {
-            this.mFilterBufferSize = size;
-            return this;
-        }
-
-        public JDvrRecorderSettings build() {
-            return new JDvrRecorderSettings(mStatusMask,mLowThreshold,mHighThreshold,mPacketSize,
-                    mDataFormat,mRecorderBufferSize,mFilterBufferSize,mSegmentSize);
-        }
+    public int recorderBufferSize;
+    public int filterBufferSize;
+    public int segmentSize;
+    // DRM related
+    public boolean dvrEncrypting;
+    public int dvrEncMode;                 // 1: "r2r" mode, 2: "tse" mode
+    public int dvrBlockSize;               // for "r2r" mode only
+    public JDvrRecorderSettings() {
+        recorderBufferSize = 188 * 32768;
+        filterBufferSize = 188 * 4096;
+        segmentSize = 30 * 1024 * 1024;
+        dvrEncrypting = false;
+        dvrEncMode = 0;
+        dvrBlockSize = 0;
     }
     public DvrSettings getDvrSettings() {
         return DvrSettings
                 .builder()
-                .setStatusMask(mStatusMask)
-                .setDataFormat(mDataFormat)
-                .setLowThreshold(mLowThreshold)
-                .setHighThreshold(mHighThreshold)
-                .setPacketSize(mPacketSize)
+                .setStatusMask(0)
+                .setDataFormat(DvrSettings.DATA_FORMAT_TS)
+                .setLowThreshold(250L)
+                .setHighThreshold(750L)
+                .setPacketSize(188L)
                 .build();
     }
 }

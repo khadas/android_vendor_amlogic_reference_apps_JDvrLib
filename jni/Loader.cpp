@@ -31,6 +31,7 @@ struct jdvr_file_t {
     jmethodID getAudioPIDMID;
     jmethodID getAudioFormatMID;
     jmethodID getAudioMIMETypeMID;
+    jmethodID isEncryptedMID;
     jmethodID closeMID;
     jmethodID removeMID;
 };
@@ -42,6 +43,7 @@ struct jdvr_recorder_t {
     jmethodID startMID;
     jmethodID pauseMID;
     jmethodID stopMID;
+    jmethodID sendMessageMID;
 };
 
 struct jdvr_player_t {
@@ -51,9 +53,11 @@ struct jdvr_player_t {
     jmethodID stopMID;
     jmethodID seekMID;
     jmethodID setSpeedMID;
+    jmethodID sendMessageMID;
 };
 
 struct message_t {
+    jmethodID constructorMID;
     jfieldID whatField;
     jfieldID arg1Field;
     jfieldID arg2Field;
@@ -86,6 +90,16 @@ struct playback_progress_t {
     jfieldID numberOfSegmentsField;
 };
 
+struct jdvr_recorder_settings_t {
+    jmethodID constructorMID;
+    jfieldID recorderBufferSizeField;
+    jfieldID filterBufferSizeField;
+    jfieldID segmentSizeField;
+    jfieldID dvrEncryptingField;
+    jfieldID dvrEncModeField;
+    jfieldID dvrBlockSizeField;
+};
+
 static jclass gJDvrFileCls;
 static jdvr_file_t gJDvrFileCtx;
 
@@ -103,6 +117,9 @@ static recording_progress_t gRecordingProgressCtx;
 
 static jclass gPlaybackProgressCls;
 static playback_progress_t gPlaybackProgressCtx;
+
+static jclass gJDvrRecorderSettingsCls;
+static jdvr_recorder_settings_t gJDvrRecorderSettingsCtx;
 
 static volatile bool gJniInit = false;
 JavaVM* Loader::mJavaVM = nullptr;
@@ -214,6 +231,7 @@ bool Loader::initJDvrLibJNI(JNIEnv *jniEnv) {
     gJDvrFileCtx.getAudioPIDMID = GetMethodIDOrDie(env, gJDvrFileCls, "getAudioPID", "()I");
     gJDvrFileCtx.getAudioFormatMID = GetMethodIDOrDie(env, gJDvrFileCls, "getAudioFormat", "()I");
     gJDvrFileCtx.getAudioMIMETypeMID = GetMethodIDOrDie(env, gJDvrFileCls, "getAudioMIMEType", "()Ljava/lang/String;");
+    gJDvrFileCtx.isEncryptedMID = GetMethodIDOrDie(env, gJDvrFileCls, "isEncrypted", "()Z");
     gJDvrFileCtx.closeMID = GetMethodIDOrDie(env, gJDvrFileCls, "close", "()V");
     gJDvrFileCtx.removeMID = GetStaticMethodIDOrDie(env, gJDvrFileCls, "delete2", "(Ljava/lang/String;)Z");
 
@@ -234,6 +252,7 @@ bool Loader::initJDvrLibJNI(JNIEnv *jniEnv) {
     gJDvrRecorderCtx.startMID = GetMethodIDOrDie(env, gJDvrRecorderCls, "start", "()Z");
     gJDvrRecorderCtx.pauseMID = GetMethodIDOrDie(env, gJDvrRecorderCls, "pause", "()Z");
     gJDvrRecorderCtx.stopMID = GetMethodIDOrDie(env, gJDvrRecorderCls, "stop", "()Z");
+    gJDvrRecorderCtx.sendMessageMID = GetMethodIDOrDie(env, gJDvrRecorderCls, "sendMessage", "(Landroid/os/Message;)Z");
 
     // JDvrPlayer
     jclass jdvrplayerCls = env->FindClass("com/droidlogic/jdvrlib/JDvrPlayer");
@@ -252,11 +271,13 @@ bool Loader::initJDvrLibJNI(JNIEnv *jniEnv) {
     gJDvrPlayerCtx.stopMID = GetMethodIDOrDie(env, gJDvrPlayerCls, "stop", "()Z");
     gJDvrPlayerCtx.seekMID = GetMethodIDOrDie(env, gJDvrPlayerCls, "seek", "(I)Z");
     gJDvrPlayerCtx.setSpeedMID = GetMethodIDOrDie(env, gJDvrPlayerCls, "setSpeed", "(D)Z");
+    gJDvrPlayerCtx.sendMessageMID = GetMethodIDOrDie(env, gJDvrPlayerCls, "sendMessage", "(Landroid/os/Message;)Z");
 
     // Message
     jclass messageCls = env->FindClass("android/os/Message");
     gMessageCls = static_cast<jclass>(env->NewGlobalRef(messageCls));
     env->DeleteLocalRef(messageCls);
+    gMessageCtx.constructorMID = GetMethodIDOrDie(env, gMessageCls, "<init>", "()V");
     gMessageCtx.whatField = GetFieldIDOrDie(env, gMessageCls, "what", "I");
     gMessageCtx.arg1Field = GetFieldIDOrDie(env, gMessageCls, "arg1", "I");
     gMessageCtx.arg2Field = GetFieldIDOrDie(env, gMessageCls, "arg2", "I");
@@ -291,6 +312,18 @@ bool Loader::initJDvrLibJNI(JNIEnv *jniEnv) {
     gPlaybackProgressCtx.firstSegmentIdField = GetFieldIDOrDie(env, gPlaybackProgressCls, "firstSegmentId", "I");
     gPlaybackProgressCtx.lastSegmentIdField = GetFieldIDOrDie(env, gPlaybackProgressCls, "lastSegmentId", "I");
     gPlaybackProgressCtx.numberOfSegmentsField = GetFieldIDOrDie(env, gPlaybackProgressCls, "numberOfSegments", "I");
+
+    // JDvrRecorderSettings
+    jclass recordersettingsCls = env->FindClass("com/droidlogic/jdvrlib/JDvrRecorderSettings");
+    gJDvrRecorderSettingsCls = static_cast<jclass>(env->NewGlobalRef(recordersettingsCls));
+    env->DeleteLocalRef(recordersettingsCls);
+    gJDvrRecorderSettingsCtx.constructorMID = GetMethodIDOrDie(env, gJDvrRecorderSettingsCls, "<init>", "()V");
+    gJDvrRecorderSettingsCtx.recorderBufferSizeField = GetFieldIDOrDie(env, gJDvrRecorderSettingsCls, "recorderBufferSize", "I");
+    gJDvrRecorderSettingsCtx.filterBufferSizeField = GetFieldIDOrDie(env, gJDvrRecorderSettingsCls, "filterBufferSize", "I");
+    gJDvrRecorderSettingsCtx.segmentSizeField = GetFieldIDOrDie(env, gJDvrRecorderSettingsCls, "segmentSize", "I");
+    gJDvrRecorderSettingsCtx.dvrEncryptingField = GetFieldIDOrDie(env, gJDvrRecorderSettingsCls, "dvrEncrypting", "Z");
+    gJDvrRecorderSettingsCtx.dvrEncModeField = GetFieldIDOrDie(env, gJDvrRecorderSettingsCls, "dvrEncMode", "I");
+    gJDvrRecorderSettingsCtx.dvrBlockSizeField = GetFieldIDOrDie(env, gJDvrRecorderSettingsCls, "dvrBlockSize", "I");
 
     registerNativeMethods(env,
             "com/droidlogic/jdvrlib/JNIJDvrRecorderListener",
@@ -556,6 +589,13 @@ int JDvrFile::getAudioMIMEType(char* buf, int buf_len) {
     return (buf_len>0) ? JNI_OK : JNI_ERR;
 }
 
+bool JDvrFile::isEncrypted() {
+    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    jboolean result = env->CallBooleanMethod(mJavaJDvrFile, gJDvrFileCtx.isEncryptedMID);
+    //ALOGD("%s, returns %d",__func__,(int)result);
+    return (bool)result;
+}
+
 void JDvrFile::close()
 {
     JNIEnv *env = Loader::getOrAttachJNIEnvironment();
@@ -574,32 +614,64 @@ bool JDvrFile::remove(jstring path_prefix)
 }
 
 // JDvrRecorder
-JDvrRecorder::JDvrRecorder(jobject tuner, jobject file, jobject settings, on_recorder_event_callback callback)
+JDvrRecorder::JDvrRecorder(jobject tuner, jobject file,
+        int recorder_buffer_size, int filter_buffer_size, int segment_size,
+        bool encrypting, int enc_mode, int block_size, on_recorder_event_callback callback)
+: mJavaJDvrRecorder(NULL), mSettings(NULL), mCallback(NULL)
 {
     JNIEnv *env = Loader::getOrAttachJNIEnvironment();
-    if (env == nullptr) {
+    if (env == NULL) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
         return;
     }
-    if (callback == nullptr) {
+    if (callback == NULL) {
         ALOGE("Given callback is NULL");
         return;
     }
+    ALOGD("%s, tuner:%p, file:%p, recorder_buffer_size:%d, filter_buffer_size:%d, "
+            "segment_size:%d, encrypting:%d, enc_mode:%d, block_size:%d, callback:%p",
+            __PRETTY_FUNCTION__,tuner,file,recorder_buffer_size,filter_buffer_size,
+            segment_size,encrypting,enc_mode,block_size,callback);
     mCallback = callback;
-    ALOGD("%s, tuner:%p, file:%p, settings:%p, callback:%p",
-            __PRETTY_FUNCTION__,tuner,file,settings,callback);
-    jobject recorder = env->NewObject(gJDvrRecorderCls, gJDvrRecorderCtx.constructorMID,
-            tuner, file, settings, NULL, NULL);
-    if (recorder != NULL) {
-        mJavaJDvrRecorder = MakeGlobalRefOrDie(env, recorder);
-        env->DeleteLocalRef(recorder);
+    jobject settings = env->NewObject(gJDvrRecorderSettingsCls, gJDvrRecorderSettingsCtx.constructorMID);
+    if (settings == NULL) {
+        ALOGE("Failed to create JDvrRecorderSettings jobject");
+        return;
     }
+    if (recorder_buffer_size > 0) {
+        env->SetIntField(settings,gJDvrRecorderSettingsCtx.recorderBufferSizeField,recorder_buffer_size);
+    }
+    if (filter_buffer_size > 0) {
+        env->SetIntField(settings,gJDvrRecorderSettingsCtx.filterBufferSizeField,filter_buffer_size);
+    }
+    if (segment_size > 0) {
+        env->SetIntField(settings,gJDvrRecorderSettingsCtx.segmentSizeField,segment_size);
+    }
+    env->SetBooleanField(settings,gJDvrRecorderSettingsCtx.dvrEncryptingField,encrypting);
+    if (encrypting) {
+        env->SetIntField(settings,gJDvrRecorderSettingsCtx.dvrEncModeField,enc_mode);
+        if (block_size > 0) {
+            env->SetIntField(settings,gJDvrRecorderSettingsCtx.dvrBlockSizeField,block_size);
+        }
+    }
+    mSettings = MakeGlobalRefOrDie(env, settings);
+    env->DeleteLocalRef(settings);
+    jobject recorder = env->NewObject(gJDvrRecorderCls, gJDvrRecorderCtx.constructorMID,
+            tuner, file, mSettings, NULL, NULL);
+    if (recorder == NULL) {
+        ALOGE("Failed to create JDvrRecorder jobject");
+        return;
+    }
+    mJavaJDvrRecorder = MakeGlobalRefOrDie(env, recorder);
+    env->DeleteLocalRef(recorder);
 }
 
 JDvrRecorder::~JDvrRecorder() {
     JNIEnv *env = Loader::getOrAttachJNIEnvironment();
     env->DeleteGlobalRef(mJavaJDvrRecorder);
     mJavaJDvrRecorder = NULL;
+    env->DeleteGlobalRef(mSettings);
+    mSettings = NULL;
 }
 
 void JDvrRecorder::callback(am_dvr_recorder_event event,void* event_data)
@@ -643,6 +715,22 @@ bool JDvrRecorder::stop()
     ALOGD("%s, enter",__PRETTY_FUNCTION__);
     JNIEnv *env = Loader::getOrAttachJNIEnvironment();
     jboolean result = env->CallBooleanMethod(mJavaJDvrRecorder, gJDvrRecorderCtx.stopMID);
+    return (bool)result;
+}
+
+bool JDvrRecorder::sendMessage(uint16_t msg, uint64_t param1, uint64_t param2)
+{
+    ALOGD("%s, enter",__PRETTY_FUNCTION__);
+    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    jobject jMessage = env->NewObject(gMessageCls,gMessageCtx.constructorMID);
+    env->SetIntField(jMessage,gMessageCtx.whatField,(jint)msg);
+    jboolean result = JNI_FALSE;
+    if (msg == 0x110) {
+        env->SetIntField(jMessage,gMessageCtx.arg1Field,(jint)0);
+        env->SetIntField(jMessage,gMessageCtx.arg2Field,(jint)param2);
+        env->SetObjectField(jMessage,gMessageCtx.objField,env->NewStringUTF((char*)param1));
+    }
+    result = env->CallBooleanMethod(mJavaJDvrRecorder, gJDvrRecorderCtx.sendMessageMID, jMessage);
     return (bool)result;
 }
 
@@ -697,19 +785,25 @@ static jint native_notifyJDvrPlayerEvent(JNIEnv *env, jobject jListener,
         return -1;
     }
     if (what == AM_DVR_PLAYER_EVENT_PROGRESS) {
-        auto pEvt = new am_dvr_playback_progress;
-        pEvt->sessionNumber = env->GetIntField(obj,gPlaybackProgressCtx.sessionNumberField);
-        pEvt->state = env->GetIntField(obj,gPlaybackProgressCtx.stateField);
-        pEvt->speed = env->GetDoubleField(obj,gPlaybackProgressCtx.speedField);
-        pEvt->currTime = env->GetLongField(obj,gPlaybackProgressCtx.currTimeField);
-        pEvt->startTime = env->GetLongField(obj,gPlaybackProgressCtx.startTimeField);
-        pEvt->endTime = env->GetLongField(obj,gPlaybackProgressCtx.endTimeField);
-        pEvt->duration = env->GetLongField(obj,gPlaybackProgressCtx.durationField);
-        pEvt->currSegmentId = env->GetIntField(obj,gPlaybackProgressCtx.currSegmentIdField);
-        pEvt->firstSegmentId = env->GetIntField(obj,gPlaybackProgressCtx.firstSegmentIdField);
-        pEvt->lastSegmentId = env->GetIntField(obj,gPlaybackProgressCtx.lastSegmentIdField);
-        pEvt->numberOfSegments = env->GetIntField(obj,gPlaybackProgressCtx.numberOfSegmentsField);
-        ((JDvrPlayer*)(*it))->callback((am_dvr_player_event)what,pEvt);
+        am_dvr_playback_progress event;
+        event.sessionNumber = env->GetIntField(obj,gPlaybackProgressCtx.sessionNumberField);
+        event.state = env->GetIntField(obj,gPlaybackProgressCtx.stateField);
+        event.speed = env->GetDoubleField(obj,gPlaybackProgressCtx.speedField);
+        event.currTime = env->GetLongField(obj,gPlaybackProgressCtx.currTimeField);
+        event.startTime = env->GetLongField(obj,gPlaybackProgressCtx.startTimeField);
+        event.endTime = env->GetLongField(obj,gPlaybackProgressCtx.endTimeField);
+        event.duration = env->GetLongField(obj,gPlaybackProgressCtx.durationField);
+        event.currSegmentId = env->GetIntField(obj,gPlaybackProgressCtx.currSegmentIdField);
+        event.firstSegmentId = env->GetIntField(obj,gPlaybackProgressCtx.firstSegmentIdField);
+        event.lastSegmentId = env->GetIntField(obj,gPlaybackProgressCtx.lastSegmentIdField);
+        event.numberOfSegments = env->GetIntField(obj,gPlaybackProgressCtx.numberOfSegmentsField);
+        ((JDvrPlayer*)(*it))->callback((am_dvr_player_event)what,(void*)&event);
+    } else if (what == AM_DVR_PLAYER_EVENT_CAS_METADATA) {
+        jstring jstr = (jstring)obj;
+        const char* cstr = env->GetStringUTFChars(jstr,0);
+        auto event = std::make_pair(arg1,cstr);
+        ((JDvrPlayer*)(*it))->callback((am_dvr_player_event)what,(void*)&event);
+        env->ReleaseStringUTFChars(jstr,cstr);
     } else {
         ((JDvrPlayer*)(*it))->callback((am_dvr_player_event)what,nullptr);
     }
@@ -784,6 +878,22 @@ bool JDvrPlayer::setSpeed(double speed)
 {
     JNIEnv *env = Loader::getOrAttachJNIEnvironment();
     jboolean result = env->CallBooleanMethod(mJavaJDvrPlayer, gJDvrPlayerCtx.setSpeedMID, speed);
+    return (bool)result;
+}
+
+bool JDvrPlayer::sendMessage(uint16_t msg, uint64_t param1, uint64_t param2)
+{
+    ALOGD("%s, enter",__PRETTY_FUNCTION__);
+    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    jobject jMessage = env->NewObject(gMessageCls,gMessageCtx.constructorMID);
+    env->SetIntField(jMessage,gMessageCtx.whatField,(jint)msg);
+    jboolean result = JNI_FALSE;
+    //if (msg == 0x110) {
+    //    env->SetIntField(jMessage,gMessageCtx.arg1Field,(jint)0);
+    //    env->SetIntField(jMessage,gMessageCtx.arg2Field,(jint)param2);
+    //    env->SetObjectField(jMessage,gMessageCtx.objField,env->NewStringUTF((char*)param1));
+    //}
+    result = env->CallBooleanMethod(mJavaJDvrPlayer, gJDvrPlayerCtx.sendMessageMID, jMessage);
     return (bool)result;
 }
 

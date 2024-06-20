@@ -102,10 +102,11 @@ public class JDvrRecorder {
         }
     }
     private static class JDvrRecordingStatus {
-        public final static int STREAM_STATUS_PID_CHANGED   = 1;
-        public final static int CONTROLLER_STATUS_TO_START  = 2;
-        public final static int CONTROLLER_STATUS_TO_EXIT   = 3;
-        public final static int CONTROLLER_STATUS_TO_PAUSE  = 4;
+        public final static int CONTROLLER_STATUS_TO_START  = 0x100;
+        public final static int CONTROLLER_STATUS_TO_PAUSE  = 0x101;
+        public final static int CONTROLLER_STATUS_TO_EXIT   = 0x102;
+        public final static int STREAM_STATUS_PID_CHANGED   = 0x103;
+        public final static int CAS_STATUS_PVR_METADATA   = 0x110;
     }
     public static class JDvrStreamInfo {
         public final int pid;
@@ -234,6 +235,11 @@ public class JDvrRecorder {
                 return true;
             }
             mSession.mControllerToPause = true;
+        } else if (message.what == JDvrRecordingStatus.CAS_STATUS_PVR_METADATA) {
+            Log.d(TAG,"received CAS_STATUS_PVR_METADATA what:"+message.what+", message:"+message.obj.toString()+", len:"+message.arg2);
+            if (mJDvrFile != null) {
+                mJDvrFile.updateCASMetaData(message.obj.toString());
+            }
         }
         return false;
     };
@@ -364,16 +370,16 @@ public class JDvrRecorder {
         }
     }
     private void handlingStartState() {
-        JDvrSegment.setMaxSegmentSize(mSettings.mSegmentSize);
+        JDvrSegment.setMaxSegmentSize(mSettings.segmentSize);
         if (mTuner == null) {
             Log.e(TAG, "Tuner is invalid");
             return;
         }
-        Log.i(TAG, "RecorderBufferSize given is "+mSettings.mRecorderBufferSize);
+        Log.i(TAG, "RecorderBufferSize given is "+mSettings.recorderBufferSize);
         if (mDvrRecorder == null) {
             Log.d(TAG,"calling Tuner.openDvrRecorder() at "+JDvrCommon.getCallerInfo(3));
             mDvrRecorder = mTuner.openDvrRecorder(
-                    mSettings.mRecorderBufferSize,
+                    mSettings.recorderBufferSize,
                     mRecorderExecutor,
                     mRecordStatusChangedListener);
         }
@@ -647,7 +653,7 @@ public class JDvrRecorder {
                 Filter f = mTuner.openFilter(
                         Filter.TYPE_TS,
                         Filter.SUBTYPE_RECORD,
-                        mSettings.mFilterBufferSize,
+                        mSettings.filterBufferSize,
                         mRecorderExecutor,
                         mFilterCallback);
                 if (f == null) {
@@ -819,7 +825,8 @@ public class JDvrRecorder {
         Log.d(TAG,"JDvrLibAPI JDvrRecorder.ctor "+file.getPathPrefix());
         mTuner = tuner;
         mJDvrFile = file;
-        mSettings = (settings == null) ? JDvrRecorderSettings.builder().build() : settings;
+        mSettings = (settings == null) ? new JDvrRecorderSettings() : settings;
+        mJDvrFile.configDrm(settings.dvrEncrypting,settings.dvrEncMode,settings.dvrBlockSize);
         synchronized (mOnJDvrRecorderEventLock) {
             mListenerExecutor = ((executor != null) ? executor : mRecorderExecutor);
             mListener = ((listener != null) ? listener : new JNIJDvrRecorderListener(this));
@@ -923,9 +930,20 @@ public class JDvrRecorder {
                 mRecordingHandler.obtainMessage(JDvrRecordingStatus.CONTROLLER_STATUS_TO_PAUSE,null));
         return true;
     }
+    /**
+     * Send a message to recorder.
+     *
+     * @param msg the message to be sent.
+     * @return true if operation is successful, or false if there is any problem.
+     */
+    public boolean sendMessage (final Message msg) {
+        Log.d(TAG, "JDvrLibAPI JDvrRecorder.sendMessage what:"+msg.what+", arg1:"+msg.arg1+", arg2:"+msg.arg2);
+        mRecordingHandler.sendMessage(msg);
+        return true;
+    }
 
     // Private APIs
-    public String getLogTAG() {
+    private String getLogTAG() {
         return JDvrRecorder.class.getSimpleName()+"#"+mSession.getSessionNumber();
     }
     // Private functions
