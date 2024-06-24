@@ -226,6 +226,9 @@ public class JDvrRecorder {
             if (isCmdInProgress()) {
                 Log.i(TAG, "Just ignore this command as another command is in progress");
                 return true;
+            } else if (mSession.mState != JDvrRecordingSession.STARTED_STATE) {
+                Log.i(TAG, "Just ignore TO_PAUSE command as recording is NOT in STARTED state");
+                return true;
             }
             mSession.mControllerToPause = true;
         }
