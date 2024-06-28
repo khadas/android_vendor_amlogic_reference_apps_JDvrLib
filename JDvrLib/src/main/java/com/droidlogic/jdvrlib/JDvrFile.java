@@ -29,6 +29,15 @@ import com.droidlogic.jdvrlib.JDvrCommon.*;
 import com.droidlogic.jdvrlib.JDvrRecorder.JDvrStreamInfo;
 
 public class JDvrFile {
+    private static class JDvrStatFileInfo {
+        long size;
+        long duration;
+        long packets;
+        int first_segment_id;
+        int last_segment_id;
+        long limit_size;
+        int limit_duration;
+    }
     final static private String TAG = JDvrFile.class.getSimpleName();
     final private String mPathPrefix;
     final private int mType;  // 0: for normal recording, 1: for timeshift recording, 2: for playback
@@ -194,37 +203,10 @@ public class JDvrFile {
             mSegmentIdBeingRead = mSegments.get(0).id();
         }
         if (mType == 2) {
-            try {
-                final String[] lines = Files.readAllLines(Paths.get(mStatPath)).toArray(new String[0]);
-                for (String line : lines) {
-                    JsonReader reader = new JsonReader(new StringReader(line));
-                    long limitSize = Long.MAX_VALUE;
-                    int limitDuration = Integer.MAX_VALUE;
-                    boolean hit = false;
-                    reader.beginObject();
-                    while (reader.hasNext()) {
-                        String name = reader.nextName();
-                        if (name.equals("limit_size")) {
-                            limitSize = reader.nextLong();
-                            hit = true;
-                        } else if (name.equals("limit_duration")) {
-                            limitDuration = reader.nextInt();
-                            hit = true;
-                        } else {
-                            reader.skipValue();
-                        }
-                    }
-                    reader.endObject();
-                    if (hit) {
-                        mLimitSize = (limitSize > 0 ? limitSize : Long.MAX_VALUE);
-                        mLimitSeconds = (limitDuration > 0 ? limitDuration : Integer.MAX_VALUE);
-                        break;
-                    }
-                }
-            } catch (IOException e) {
-                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                e.printStackTrace();
-                return false;
+            JDvrStatFileInfo info = parseStatFile(mStatPath);
+            if (info != null) {
+                mLimitSize = info.limit_size;
+                mLimitSeconds = info.limit_duration;
             }
         }
         return true;
@@ -417,34 +399,9 @@ public class JDvrFile {
         return mSegments.stream().mapToLong(JDvrSegment::size).sum();
     }
     public static long size2(String pathPrefix) {
-        long ret = 0L;
         final String statPath = pathPrefix + ".stat";
-        try {
-            final String[] lines = Files.readAllLines(Paths.get(statPath)).toArray(new String[0]);
-            for (String line : lines) {
-                JsonReader reader = new JsonReader(new StringReader(line));
-                boolean hit = false;
-                reader.beginObject();
-                while (reader.hasNext()) {
-                    String name = reader.nextName();
-                    if (name.equals("size")) {
-                        ret = reader.nextLong();
-                        hit = true;
-                    } else {
-                        reader.skipValue();
-                    }
-                }
-                reader.endObject();
-                if (hit) {
-                    break;
-                }
-            }
-        } catch (IOException e) {
-            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            e.printStackTrace();
-            return 0L;
-        }
-        return ret;
+        JDvrStatFileInfo info = parseStatFile(statPath);
+        return (info != null) ? info.size : 0L;
     }
     /**
      * Get recording duration in ms.
@@ -455,38 +412,13 @@ public class JDvrFile {
         return mSegments.stream().mapToLong(JDvrSegment::duration).sum();
     }
     public static long duration2(String pathPrefix) {
-        long ret = 0L;
         final String statPath = pathPrefix + ".stat";
         File statFile = new File(statPath);
         if (!statFile.exists() || statFile.length() == 0) {
             repairFiles(pathPrefix);
         }
-        try {
-            final String[] lines = Files.readAllLines(Paths.get(statPath)).toArray(new String[0]);
-            for (String line : lines) {
-                JsonReader reader = new JsonReader(new StringReader(line));
-                boolean hit = false;
-                reader.beginObject();
-                while (reader.hasNext()) {
-                    String name = reader.nextName();
-                    if (name.equals("duration")) {
-                        ret = reader.nextLong();
-                        hit = true;
-                    } else {
-                        reader.skipValue();
-                    }
-                }
-                reader.endObject();
-                if (hit) {
-                    break;
-                }
-            }
-        } catch (IOException e) {
-            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            e.printStackTrace();
-            return 0L;
-        }
-        return ret;
+        JDvrStatFileInfo info = parseStatFile(statPath);
+        return (info != null) ? info.duration : 0;
     }
     /**
      * Close all segment files including ts/index.
@@ -981,6 +913,54 @@ public class JDvrFile {
             return -1;
         }
         return IntStream.range(0,mSegments.size()).filter(i->mSegments.get(i).getStartTime()+mSegments.get(i).duration()>=timeOffset).findFirst().orElse(-1);
+    }
+    private static JDvrStatFileInfo parseStatFile(String path) {
+        JDvrStatFileInfo info = new JDvrStatFileInfo();
+        try {
+            final String[] lines = Files.readAllLines(Paths.get(path)).toArray(new String[0]);
+            if (lines.length == 0) {
+                return null;
+            }
+            JsonReader reader = new JsonReader(new StringReader(lines[0]));
+            info.limit_size = Long.MAX_VALUE;
+            info.limit_duration = Integer.MAX_VALUE;
+            reader.beginObject();
+            while (reader.hasNext()) {
+                String name = reader.nextName();
+                switch (name) {
+                    case "limit_size":
+                        info.limit_size = reader.nextLong();
+                        break;
+                    case "limit_duration":
+                        info.limit_duration = reader.nextInt();
+                        break;
+                    case "size":
+                        info.size = reader.nextLong();
+                        break;
+                    case "duration":
+                        info.duration = reader.nextLong();
+                        break;
+                    case "packets":
+                        info.packets = reader.nextLong();
+                        break;
+                    case "first_segment_id":
+                        info.first_segment_id = reader.nextInt();
+                        break;
+                    case "last_segment_id":
+                        info.last_segment_id = reader.nextInt();
+                        break;
+                    default:
+                        reader.skipValue();
+                        break;
+                }
+            }
+            reader.endObject();
+        } catch (IOException e) {
+            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+            e.printStackTrace();
+            return null;
+        }
+        return info;
     }
     private static boolean repairFiles(String pathPrefix) {
         Log.d(TAG,"Repairing "+pathPrefix);
