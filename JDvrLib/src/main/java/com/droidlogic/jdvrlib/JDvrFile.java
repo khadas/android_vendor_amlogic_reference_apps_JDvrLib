@@ -654,6 +654,10 @@ public class JDvrFile {
             return false;
         }
         final long offset = segment.getOffsetOf(timeOffset, iframe_only);
+        if (offset < 0) {
+            Log.w(TAG,"seek: offset "+offset+" is invalid");
+            return false;
+        }
         mSegments.forEach(seg -> seg.seek(0));
         segment.seek(offset);
         mSegmentIdBeingRead = segment.id();

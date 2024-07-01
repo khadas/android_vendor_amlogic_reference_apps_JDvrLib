@@ -216,7 +216,8 @@ public class JDvrPlayer {
                 final boolean cond2 = (idCurr == idFirst);
                 final boolean cond3 = (limitDuration - currDuration <= 5);
                 final boolean cond4 = (limitSize - currSize <= 5L * rate);
-                if (cond1 && cond2 && (cond3 || cond4)) {
+                final boolean cond5 = (count > 1);
+                if (cond1 && cond2 && (cond3 || cond4) && cond5) {
                     final int delta = currDuration/(count-1);
                     final int newTime = (startTime+delta); // in sec
                     innerSeek(newTime);

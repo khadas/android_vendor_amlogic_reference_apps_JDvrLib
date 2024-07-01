@@ -469,10 +469,11 @@ class JDvrSegment {
     public long getOffsetOf(final long time, boolean iframe_only) {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
         Integer i = findMatchingIndexByTimeOffset(time, iframe_only);
+        final int len = mTimeOffsetIndexArray.size();
         if (i == null) {
-            i = mTimeOffsetIndexArray.size()-1;
+            i = len-1;
         }
-        return mTimeOffsetIndexArray.get(i).offset;
+        return (i >= 0 && len > i) ? mTimeOffsetIndexArray.get(i).offset : -1;
     }
     public long getPtsOf(final long time) {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
