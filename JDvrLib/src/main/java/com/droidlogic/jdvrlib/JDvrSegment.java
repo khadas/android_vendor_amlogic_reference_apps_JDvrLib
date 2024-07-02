@@ -430,7 +430,7 @@ class JDvrSegment {
         return mMaxSegmentSize;
     }
     public long duration() {
-        if (mMode == 1 && (mLastSegment || mDuration == 0)) {
+        if (mMode == 1 && mLastSegment) {
             load(3);
         }
         return mDuration;
