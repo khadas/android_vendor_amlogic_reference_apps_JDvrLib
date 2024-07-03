@@ -209,24 +209,28 @@ public class JDvrRecorder {
             mSession.mStreamsPending.add((JDvrStreamInfo) message.obj);
             mSession.mPidChanged = true;
         } else if (message.what == JDvrRecordingStatus.CONTROLLER_STATUS_TO_START) {
+            if (mSession.mState == JDvrRecordingSession.STARTED_STATE || mSession.mState == JDvrRecordingSession.STARTING_STATE) {
+                Log.w(TAG, "Just ignore TO_START command as recording is already in STARTING/STARTED state");
+                return true;
+            }
             if (isCmdInProgress()) {
-                Log.i(TAG, "Just ignore this command as another command is in progress");
+                Log.w(TAG, "Just ignore this command as another command is in progress");
                 return true;
             }
             mSession.mControllerToStart = true;
             mSession.mTimestampForStreamOffReference = SystemClock.elapsedRealtime();
         } else if (message.what == JDvrRecordingStatus.CONTROLLER_STATUS_TO_EXIT) {
             if (isCmdInProgress()) {
-                Log.i(TAG, "Just ignore this command as another command is in progress");
+                Log.w(TAG, "Just ignore this command as another command is in progress");
                 return true;
             }
             mSession.mControllerToExit = true;
         } else if (message.what == JDvrRecordingStatus.CONTROLLER_STATUS_TO_PAUSE) {
             if (isCmdInProgress()) {
-                Log.i(TAG, "Just ignore this command as another command is in progress");
+                Log.w(TAG, "Just ignore this command as another command is in progress");
                 return true;
             } else if (mSession.mState != JDvrRecordingSession.STARTED_STATE) {
-                Log.i(TAG, "Just ignore TO_PAUSE command as recording is NOT in STARTED state");
+                Log.w(TAG, "Just ignore TO_PAUSE command as recording is NOT in STARTED state");
                 return true;
             }
             mSession.mControllerToPause = true;
