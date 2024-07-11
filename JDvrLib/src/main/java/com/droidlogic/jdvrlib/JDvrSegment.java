@@ -302,7 +302,7 @@ class JDvrSegment {
         mLastWriteTimestamp = SystemClock.elapsedRealtime();
         return size;
     }
-    public int writeIndex(byte[] buffer, int size) {
+    public int writeIndex(byte[] buffer, int size) throws IOException {
         if (mMode == 1) { throw new RuntimeException("Cannot do this under Playback situation"); }
         if (mLoadLevel < 2) {
             load(2);
@@ -348,15 +348,9 @@ class JDvrSegment {
         if (timeOffsetFromOrigin > 0 && mStartTime == 0) {
             mStartTime = timeOffsetFromOrigin - timeOffset;
         }
-        try {
-            mIndexStream.seek(mIndexStream.length());
-            Log.d(TAG,"writing index: "+new String(buffer));
-            mIndexStream.write(buffer, 0, size);
-        } catch (IOException e) {
-            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            e.printStackTrace();
-            return 0;
-        }
+        mIndexStream.seek(mIndexStream.length());
+        Log.d(TAG,"writing index: "+new String(buffer));
+        mIndexStream.write(buffer, 0, size);
         return 0;
     }
     public int read(byte[] buffer, int offset, int size) throws IOException {

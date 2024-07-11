@@ -5,7 +5,6 @@ import android.util.JsonReader;
 import android.util.Log;
 
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.io.StringReader;
@@ -761,17 +760,19 @@ public class JDvrFile {
                 total_size,duration(),total_size/188, getFirstSegmentId(), getLastSegmentId(),
                 (mLimitSize == Long.MAX_VALUE ? 0 : Math.abs(mLimitSize)),
                 (mLimitSeconds == Integer.MAX_VALUE ? 0 : Math.abs(mLimitSeconds)));
-        RandomAccessFile statStream = new RandomAccessFile(mStatPath, sync_mode ? "rws" : "rw");
-        statStream.setLength(0);
-        statStream.write(lines.getBytes(), 0, lines.length());
+        try (RandomAccessFile statStream = new RandomAccessFile(mStatPath, sync_mode ? "rws" : "rw")) {
+            statStream.setLength(0);
+            statStream.write(lines.getBytes(), 0, lines.length());
+        }
         return true;
     }
     public boolean updateListFile(boolean sync_mode) throws IOException {
         if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
         final String lines = mSegments.stream().map(JDvrSegment::toString).collect(Collectors.joining(""));
-        RandomAccessFile listStream = new RandomAccessFile(mListPath,sync_mode?"rws":"rw");
-        listStream.setLength(0);
-        listStream.write(lines.getBytes(),0,lines.length());
+        try (RandomAccessFile listStream = new RandomAccessFile(mListPath,sync_mode?"rws":"rw")) {
+            listStream.setLength(0);
+            listStream.write(lines.getBytes(), 0, lines.length());
+        }
         return true;
     }
     public static boolean isEffectiveLimitSize(long size) {
@@ -983,15 +984,16 @@ public class JDvrFile {
         //Log.d(TAG,"Repaired statContent:"+statContent);
         final String listContent = segments.stream().map(JDvrSegment::toString).collect(Collectors.joining());
         //Log.d(TAG,"Repaired listContent:"+listContent);
-        try {
-            RandomAccessFile statStream = new RandomAccessFile(pathPrefix+".stat", "rws");
+        try (RandomAccessFile statStream = new RandomAccessFile(pathPrefix+".stat", "rws")) {
             statStream.setLength(0);
-            statStream.write(statContent.getBytes(),0,statContent.length());
-            statStream.close();
-            RandomAccessFile listStream = new RandomAccessFile(pathPrefix+".list", "rws");
+            statStream.write(statContent.getBytes(), 0, statContent.length());
+        } catch (IOException e) {
+            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+            return false;
+        }
+        try (RandomAccessFile listStream = new RandomAccessFile(pathPrefix+".list", "rws")) {
             listStream.setLength(0);
-            listStream.write(listContent.getBytes(),0,listContent.length());
-            listStream.close();
+            listStream.write(listContent.getBytes(), 0, listContent.length());
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             return false;
