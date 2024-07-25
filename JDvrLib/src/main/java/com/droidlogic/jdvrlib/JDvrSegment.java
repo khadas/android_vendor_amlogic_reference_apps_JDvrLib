@@ -268,12 +268,14 @@ class JDvrSegment {
                     Arrays.stream(lines).skip(mProcessedLines).filter(s -> s.matches(regex2))
                             .forEach(line -> mTimeStreamIndexArray.add(parseTimeStreamIndex(line)));
                     mTimeStreamIndexArray.removeIf(Objects::isNull);
-                    JDvrSegmentTimeOffsetIndex idx1 = mTimeOffsetIndexArray.get(mTimeOffsetIndexArray.size() - 1);
-                    if (idx1 != null) {
+                    JDvrSegmentTimeOffsetIndex idx1 = null;
+                    if (mTimeOffsetIndexArray.size() > 0) {
+                        idx1 = mTimeOffsetIndexArray.get(mTimeOffsetIndexArray.size() - 1);
                         mDuration = idx1.time;
                     }
-                    JDvrSegmentTimeStreamIndex idx2 = mTimeStreamIndexArray.get(mTimeStreamIndexArray.size() - 1);
-                    if (idx2 != null) {
+                    JDvrSegmentTimeStreamIndex idx2 = null;
+                    if (mTimeStreamIndexArray.size() > 0) {
+                        idx2 = mTimeStreamIndexArray.get(mTimeStreamIndexArray.size() - 1);
                         mStartTime = idx2.timeOffsetFromOrigin - idx2.time;
                     }
                     if (idx1 != null && idx2 != null) {
