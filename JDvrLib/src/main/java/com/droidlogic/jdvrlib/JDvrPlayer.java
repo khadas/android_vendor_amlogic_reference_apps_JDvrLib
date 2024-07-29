@@ -22,7 +22,7 @@ import java.util.Locale;
 import java.util.concurrent.Executor;
 import java.util.stream.IntStream;
 
-public class JDvrPlayer {
+public class JDvrPlayer implements JDvrMessage {
     private static class JDvrPlaybackSession {
         public final static int START_STATE             = 0;
         public final static int INITIAL_STATE           = 1;
@@ -49,6 +49,7 @@ public class JDvrPlayer {
         private boolean mFirstVideoFrameReceived = false;
         private boolean mFirstAudioFrameReceived = false;
         private long mTimestampOfLastProgressNotify = 0;
+        private long mTimestampOfLastModifiedTimeCheck = 0;
         private boolean mRecordingIsUpdatedLately = true;
         private boolean mHasPausedDecoding = false;
         private boolean mVideoDecoderInitReceived = false;
@@ -67,7 +68,7 @@ public class JDvrPlayer {
             return mSessionNumber;
         }
     }
-    private static class JDvrPlaybackStatus {
+    public static class JDvrPlaybackStatus {
         public final static int CONTROLLER_STATUS_TO_START  = 0x200;
         public final static int CONTROLLER_STATUS_TO_PAUSE  = 0x201;
         public final static int CONTROLLER_STATUS_TO_EXIT   = 0x202;
@@ -75,6 +76,7 @@ public class JDvrPlayer {
         public final static int CONTROLLER_STATUS_TO_SEEK   = 0x204;
         public final static int DTVKIT_STATUS_PMT_ACQUIRED = 0x210;
         public final static int CAS_STATUS_READY = 0x211;
+        public final static int RECORDER_STATUS_FILE_MODIFIED = 0x212;
     }
     public static class JDvrPlaybackProgress {
         public int sessionNumber;
@@ -109,6 +111,7 @@ public class JDvrPlayer {
     private final static int READ_LEN = 188*1024;  // in bytes
     private final int EXIT_THRESHOLD = 1000;    // in ms
     private final static int interval1 = 1000;   // in ms
+    private final static int interval2 = 300;   // in ms
     private final JDvrPlaybackSession mSession = new JDvrPlaybackSession();
     final private String TAG = getLogTAG();
     private final ASPlayer mASPlayer;
@@ -128,6 +131,9 @@ public class JDvrPlayer {
     private long mPlayingTime = 0L;
     private int mLastIframeSize = 0;
     private Message mLastNotifiedCASMsg = null;
+    private String mServiceKey;
+    private JDvrMessage mCounterpartJDvrRecorder;
+    private long mLastModified2;
 
     // Callbacks
     private final Handler.Callback mPlaybackCallback = message -> {
@@ -156,6 +162,9 @@ public class JDvrPlayer {
         } else if (message.what == JDvrPlaybackStatus.CAS_STATUS_READY) {
             mSession.mCASReady = true;
             Log.d(TAG,"CAS_STATUS_READY is received");
+        } else if (message.what == JDvrPlaybackStatus.RECORDER_STATUS_FILE_MODIFIED) {
+            mLastModified2 = (Long)message.obj;
+            //Log.d(TAG,"RECORDER_STATUS_FILE_MODIFIED is received with timestamp "+mLastModified2);
         }
         return false;
     };
@@ -327,6 +336,14 @@ public class JDvrPlayer {
         mPlaybackHandler = new Handler(mPlaybackThread.getLooper(),mPlaybackCallback);
         mPlaybackHandler.post(mStateMachineRunnable);
         mPlaybackHandler.post(mSegmentsMonitor);
+        mServiceKey = TAG+","+mJDvrFile.getPathPrefix();
+        JDvrMessageServiceLocator.registerService(mServiceKey,this);
+        mCounterpartJDvrRecorder = JDvrMessageServiceLocator.getCounterpart(mServiceKey);
+        if (mCounterpartJDvrRecorder != null) {
+            Message msg = new Message();
+            msg.what = JDvrRecorder.JDvrRecordingStatus.PLAYER_STATUS_UP;
+            mCounterpartJDvrRecorder.sendMessage(msg);
+        }
     }
     /**
      * Start playing a recording or resume a paused playback.
@@ -411,8 +428,11 @@ public class JDvrPlayer {
      * @param msg the message to be sent.
      * @return true if operation is successful, or false if there is any problem.
      */
+    @Override
     public boolean sendMessage (final Message msg) {
-        Log.d(TAG, "JDvrLibAPI JDvrPlayer.sendMessage what:"+msg.what+", arg1:"+msg.arg1+", arg2:"+msg.arg2);
+        if (msg.what != JDvrPlaybackStatus.RECORDER_STATUS_FILE_MODIFIED) {
+            Log.d(TAG, "JDvrLibAPI JDvrPlayer.sendMessage what:" + msg.what + ", arg1:" + msg.arg1 + ", arg2:" + msg.arg2);
+        }
         mPlaybackHandler.sendMessage(msg);
         return true;
     }
@@ -551,6 +571,13 @@ public class JDvrPlayer {
                 Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             }
             mPlaybackThread.quitSafely();
+            if (mCounterpartJDvrRecorder != null) {
+                Message msg = new Message();
+                msg.what = JDvrRecorder.JDvrRecordingStatus.PLAYER_STATUS_DOWN;
+                mCounterpartJDvrRecorder.sendMessage(msg);
+            }
+            JDvrMessageServiceLocator.unregisterService(mServiceKey);
+            mCounterpartJDvrRecorder = null;
             mJDvrFile.close();
             mJDvrFile = null;
             mSession.mControllerToExit = false;
@@ -692,7 +719,11 @@ public class JDvrPlayer {
             notifyProgress();
             notifyCASMetadata(-1);
             mSession.mTimestampOfLastProgressNotify = curTs;
+        }
+        if (mSession.mTimestampOfLastModifiedTimeCheck == 0
+                || curTs >= mSession.mTimestampOfLastModifiedTimeCheck + interval2) {
             checkLastModifiedTime();
+            mSession.mTimestampOfLastModifiedTimeCheck = curTs;
         }
     }
     private void handlingSkippingPlayingState() {
@@ -788,7 +819,11 @@ public class JDvrPlayer {
             notifyProgress();
             notifyCASMetadata(-1);
             mSession.mTimestampOfLastProgressNotify = curTs;
+        }
+        if (mSession.mTimestampOfLastModifiedTimeCheck == 0
+                || curTs >= mSession.mTimestampOfLastModifiedTimeCheck + interval2) {
             checkLastModifiedTime();
+            mSession.mTimestampOfLastModifiedTimeCheck = curTs;
         }
     }
     private void handlingPausedState() {
@@ -868,7 +903,11 @@ public class JDvrPlayer {
             notifyProgress();
             notifyCASMetadata(-1);
             mSession.mTimestampOfLastProgressNotify = curTs;
+        }
+        if (mSession.mTimestampOfLastModifiedTimeCheck == 0
+                || curTs >= mSession.mTimestampOfLastModifiedTimeCheck + interval2) {
             checkLastModifiedTime();
+            mSession.mTimestampOfLastModifiedTimeCheck = curTs;
         }
     }
     private void handlingStoppingState() {
@@ -1018,11 +1057,11 @@ public class JDvrPlayer {
     private void checkLastModifiedTime() {
         String statPath = mJDvrFile.getPathPrefix()+".stat";
         File statFile = new File(statPath);
-        final long lastModified = statFile.lastModified();
+        final long lastModified = Math.max(statFile.lastModified(),mLastModified2);
         final long curTs = SystemClock.elapsedRealtime();
         mLastModifiedRecords.add(new Pair<>(curTs, lastModified));
-        mLastModifiedRecords.removeIf(p -> p.first + 3*1000 <= curTs);
-        if (mLastModifiedRecords.size() == 1) {
+        mLastModifiedRecords.removeIf(p -> p.first + 3000 <= curTs);
+        if (mLastModifiedRecords.size() <= 5) {
             return;
         }
         mSession.mRecordingIsUpdatedLately = !mLastModifiedRecords.stream().allMatch(p -> p.second == lastModified);

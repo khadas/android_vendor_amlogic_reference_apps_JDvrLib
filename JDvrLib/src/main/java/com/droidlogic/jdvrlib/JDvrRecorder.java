@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
-public class JDvrRecorder {
+public class JDvrRecorder implements JDvrMessage {
     private static class JDvrRecordingSession {
         public final static int START_STATE    = 0;
         public final static int INITIAL_STATE  = 1;
@@ -101,12 +101,14 @@ public class JDvrRecorder {
             return mSessionNumber;
         }
     }
-    private static class JDvrRecordingStatus {
+    public static class JDvrRecordingStatus {
         public final static int CONTROLLER_STATUS_TO_START  = 0x100;
         public final static int CONTROLLER_STATUS_TO_PAUSE  = 0x101;
         public final static int CONTROLLER_STATUS_TO_EXIT   = 0x102;
         public final static int STREAM_STATUS_PID_CHANGED   = 0x103;
-        public final static int CAS_STATUS_PVR_METADATA   = 0x110;
+        public final static int CAS_STATUS_PVR_METADATA     = 0x110;
+        public final static int PLAYER_STATUS_UP            = 0x111;
+        public final static int PLAYER_STATUS_DOWN          = 0x112;
     }
     public static class JDvrStreamInfo {
         public final int pid;
@@ -198,6 +200,8 @@ public class JDvrRecorder {
     private TsRecordEvent mBeginPosEvent = null;
     private long mTotalEvtReceived = 0;
     private long mTotalEvtWritten = 0;
+    private String mServiceKey;
+    private JDvrMessage mCounterpartJDvrPlayer;
 
     // Callbacks
     private final Handler.Callback mRecordingCallback = message -> {
@@ -236,10 +240,16 @@ public class JDvrRecorder {
             }
             mSession.mControllerToPause = true;
         } else if (message.what == JDvrRecordingStatus.CAS_STATUS_PVR_METADATA) {
-            Log.d(TAG,"received CAS_STATUS_PVR_METADATA what:"+message.what+", message:"+message.obj.toString()+", len:"+message.arg2);
+            Log.d(TAG,"CAS_STATUS_PVR_METADATA is received. message:"+message.obj.toString()+", len:"+message.arg2);
             if (mJDvrFile != null) {
                 mJDvrFile.updateCASMetaData(message.obj.toString());
             }
+        } else if (message.what == JDvrRecordingStatus.PLAYER_STATUS_UP) {
+            Log.d(TAG,"PLAYER_STATUS_UP is received");
+            mCounterpartJDvrPlayer = JDvrMessageServiceLocator.getCounterpart(mServiceKey);
+        } else if (message.what == JDvrRecordingStatus.PLAYER_STATUS_DOWN) {
+            Log.d(TAG,"PLAYER_STATUS_DOWN is received");
+            mCounterpartJDvrPlayer = null;
         }
         return false;
     };
@@ -405,6 +415,7 @@ public class JDvrRecorder {
         }
         if (mSession.mControllerToExit) {
             mRecordingThread.quitSafely();
+            JDvrMessageServiceLocator.unregisterService(TAG+","+mJDvrFile.getPathPrefix());
             mJDvrFile.close();
             mJDvrFile = null;
             mSession.mControllerToExit = false;
@@ -835,6 +846,8 @@ public class JDvrRecorder {
         mRecordingHandler = new Handler(mRecordingThread.getLooper(), mRecordingCallback);
         mRecordingHandler.post(mStateMachineRunnable);
         mRecordingHandler.post(mDiskSpaceCheckerRunnable);
+        mServiceKey = TAG+","+mJDvrFile.getPathPrefix();
+        JDvrMessageServiceLocator.registerService(mServiceKey,this);
     }
     /**
      * Add a stream to be recorded.
@@ -936,6 +949,7 @@ public class JDvrRecorder {
      * @param msg the message to be sent.
      * @return true if operation is successful, or false if there is any problem.
      */
+    @Override
     public boolean sendMessage (final Message msg) {
         Log.d(TAG, "JDvrLibAPI JDvrRecorder.sendMessage what:"+msg.what+", arg1:"+msg.arg1+", arg2:"+msg.arg2);
         mRecordingHandler.sendMessage(msg);
@@ -1012,6 +1026,12 @@ public class JDvrRecorder {
             final long diff = ts2 - curTs;
             Log.d(TAG,"processed "+(arr.indexOf(endPosEvent)+1)+" TsRecordEvent, took "+diff+" ms, data len:"+len+" bytes, is_iframe:"+is_iframe+", pts:"+pts);
             //Log.d(TAG, "total event received: "+mTotalEvtReceived+", written: "+mTotalEvtWritten);
+            if (mCounterpartJDvrPlayer != null) {
+                Message msg = new Message();
+                msg.what = JDvrPlayer.JDvrPlaybackStatus.RECORDER_STATUS_FILE_MODIFIED;
+                msg.obj = ts2;
+                mCounterpartJDvrPlayer.sendMessage(msg);
+            }
         }
         arr.subList(0,arr.indexOf(endPosEvent)+1).clear();
         mBeginPosEvent = endPosEvent;
