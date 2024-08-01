@@ -29,6 +29,7 @@ typedef enum {
 /**Recorder events.*/
 typedef enum {
     AM_DVR_RECORDER_EVENT_PROGRESS          = 2001, /**< It happens every second while a recording is running with additional progress information. Refer to am_dvr_recording_progress */
+    AM_DVR_RECORDER_EVENT_DATA_COMING       = 2002, /**< It happens when the first TsRecordEvent comes */
     AM_DVR_RECORDER_EVENT_INITIAL_STATE     = 3001, /**< It happens when recorder changes to INITIAL state*/
     AM_DVR_RECORDER_EVENT_STARTING_STATE    = 3002, /**< It happens when recorder changes to STARTING state*/
     AM_DVR_RECORDER_EVENT_STARTED_STATE     = 3003, /**< It happens when recorder changes to STARTED state*/
@@ -45,13 +46,13 @@ typedef enum {
     AM_DVR_PLAYER_EVENT_EOS                     = 2002, /**< It happens when player reaches to the end of a recording*/
     AM_DVR_PLAYER_EVENT_EDGE_LEAVING            = 2003, /**< It happens when player stays at the earliest segment which is about to be removed due to size limitation of a timeshift recording. Under such condition, player will jump to the next segment and meanwhile notify this event*/
     AM_DVR_PLAYER_EVENT_CAS_METADATA            = 2004, /**< */
+    AM_DVR_PLAYER_EVENT_DECODER_STOPPED         = 2005, /**< It happens when player is in STOPPING state and associated decoders have been stopped*/
     AM_DVR_PLAYER_EVENT_INITIAL_STATE           = 3001, /**< It happens when player changes to INITIAL state*/
     AM_DVR_PLAYER_EVENT_STARTING_STATE          = 3002, /**< It happens when player changes to STARTING state*/
     AM_DVR_PLAYER_EVENT_SMOOTH_PLAYING_STATE    = 3003, /**< It happens when player changes to SMOOTH_PLAYING state*/
     AM_DVR_PLAYER_EVENT_SKIPPING_PLAYING_STATE  = 3004, /**< It happens when player changes to SKIPPING_PLAYING state*/
     AM_DVR_PLAYER_EVENT_PAUSED_STATE            = 3005, /**< It happens when player changes to PAUSED state*/
     AM_DVR_PLAYER_EVENT_STOPPING_STATE          = 3006, /**< It happens when player changes to STOPPING state*/
-    AM_DVR_PLAYER_EVENT_DECODER_STOPPED         = 3007, /**< It happens when player is in STOPPING state and associated decoders have been stopped*/
 } am_dvr_player_event;
 
 typedef void (*on_recorder_event_callback)(am_dvr_file_handle,am_dvr_recorder_event,void*);

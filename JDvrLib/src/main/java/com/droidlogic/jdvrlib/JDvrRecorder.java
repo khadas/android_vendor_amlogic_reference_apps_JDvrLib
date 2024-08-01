@@ -280,6 +280,11 @@ public class JDvrRecorder implements JDvrMessage {
                     mSession.mTimestampForStreamOffReference = mSession.mTimestampOfLastDataReception;
                     mSession.mTsDataToProcess.add(recordEvent);
                     mTotalEvtReceived += 1;
+                    if (mTotalEvtReceived == 1) {
+                        Message msg = new Message();
+                        msg.what = JDvrRecorderEvent.NOTIFY_DATA_COMING;
+                        onJDvrRecorderEvent(msg);
+                    }
                     //Log.d(TAG,"TsRecordEvent pid:"+recordEvent.getPacketId()+", offset:"+recordEvent.getDataLength()+", pts:"+recordEvent.getPts()+", sc:"+String.format("0x%08x",recordEvent.getScIndexMask()));
                 }
             }

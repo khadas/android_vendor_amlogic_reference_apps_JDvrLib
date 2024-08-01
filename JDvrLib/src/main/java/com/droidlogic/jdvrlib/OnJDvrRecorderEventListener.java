@@ -5,6 +5,7 @@ import android.os.Message;
 public interface OnJDvrRecorderEventListener {
     static public class JDvrRecorderEvent {
         public final static int NOTIFY_PROGRESS = 2001;
+        public final static int NOTIFY_DATA_COMING = 2002;
         public final static int NOTIFY_INITIAL_STATE = 3001;
         public final static int NOTIFY_STARTING_STATE = 3002;
         public final static int NOTIFY_STARTED_STATE = 3003;

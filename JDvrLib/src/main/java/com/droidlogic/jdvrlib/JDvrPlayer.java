@@ -650,28 +650,31 @@ public class JDvrPlayer implements JDvrMessage {
         boolean cond1 = mSession.mAudioDecoderInitReceived;
         final boolean cond2 = mSession.mVideoDecoderInitReceived;
         final boolean cond3 = !mSession.mRecordingIsUpdatedLately;
-        final boolean cond4 = (mSession.mTargetSeekPos != null);
+        boolean cond4 = (mSession.mTargetSeekPos != null);
         final boolean cond5 = mSession.mControllerToExit;
         final boolean cond6 = mSession.mIsEncryptedRecording;
         final boolean cond7 = mSession.mDTVKitPMTAcquired;
         final boolean cond8 = mSession.mCASReady;
         final boolean cond9 = !mSession.mStartingPhaseSeek1Done;
-        final boolean cond10 = !mSession.mStartingPhaseSeek2Done;
+        boolean cond10 = !mSession.mStartingPhaseSeek2Done;
         final boolean cond11 = (mSession.mEncryptionMode == 3);
         final boolean cond12 = (mSession.mEncryptionMode == 0);
         final boolean cond13 = mSession.mControllerToPause;
         if (cond4 && ((cond9 && (!mIsAudioOnly || cond1)) || (cond10 && cond7 && (cond8 || cond11 || cond12)))) {
             Log.d(TAG, "calling ASPlayer.flushDvr at " + JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
-            mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
             if (cond9) {
+                mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
                 Log.d(TAG,"First seek to "+mSession.mTargetSeekPos+"s in starting phase");
                 mSession.mStartingPhaseSeek1Done = true;
             } else {
+                mJDvrFile.seek(mSession.mTargetSeekPos * 1000, !mIsAudioOnly);
                 Log.d(TAG,"Second seek to "+mSession.mTargetSeekPos+"s in starting phase");
                 mSession.mStartingPhaseSeek2Done = true;
+                cond10 = false;
                 notifyCASMetadata(mSession.mTargetSeekPos*1000);
                 mSession.mTargetSeekPos = null;
+                cond4 = false;
                 if (mIsAudioOnly) {
                     Log.d(TAG,"waiting for the 2nd AudioDecoderInit");
                     cond1 = mSession.mAudioDecoderInitReceived = false;
@@ -696,7 +699,7 @@ public class JDvrPlayer implements JDvrMessage {
         if ((!mIsAudioOnly && (cond10 || cond2)) || (mIsAudioOnly && cond1)) {
             if (!cond6 || cond11 || !cond7 || cond8) {
                 n = injectData(READ_LEN);
-                if (n == -1 && cond10) {
+                if (n == -1 && cond10 && cond4) {
                     Log.d(TAG,"Repeat data injection on reaching end in starting phase");
                     mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
                 }
