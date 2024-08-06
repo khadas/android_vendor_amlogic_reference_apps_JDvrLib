@@ -750,6 +750,12 @@ public class JDvrPlayer implements JDvrMessage {
         }
         if (cond5) { // Change speed
             if (cond6) { // To SMOOTH
+                mLastTrickModeTimestamp = 0;
+                Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
+                mASPlayer.flushDvr();
+                mASPlayer.flush();
+                mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), false);
+                mPendingInputBuffer = null;
                 if (cond8) { // To 1.0
                     Log.d(TAG, "calling ASPlayer.setTrickMode(NONE) at " + JDvrCommon.getCallerInfo(3));
                     mASPlayer.setTrickMode(VideoTrickMode.NONE);
@@ -759,12 +765,6 @@ public class JDvrPlayer implements JDvrMessage {
                 }
                 Log.d(TAG, "calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at " + JDvrCommon.getCallerInfo(3));
                 mASPlayer.startFast((float) mSession.mTargetSpeed);
-                mLastTrickModeTimestamp = 0;
-                Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
-                mASPlayer.flushDvr();
-                mASPlayer.flush();
-                mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), false);
-                mPendingInputBuffer = null;
             } else if (cond3) { // To PAUSED
                 Log.d(TAG, "calling ASPlayer.pauseVideoDecoding at " + JDvrCommon.getCallerInfo(3));
                 mASPlayer.pauseVideoDecoding();
