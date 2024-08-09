@@ -771,11 +771,6 @@ public class JDvrPlayer implements JDvrMessage {
                 mASPlayer.pauseAudioDecoding();
                 mSession.mHasPausedDecoding = true;
                 mLastTrickModeTimestamp = 0;
-                Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
-                mASPlayer.flushDvr();
-                mASPlayer.flush();
-                mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), true);
-                mPendingInputBuffer = null;
             }
             speedTransition();
         }
@@ -853,9 +848,11 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mIsStopping = true;
         }
         if (cond5) { // Change speed
-            Log.d(TAG,"calling ASPlayer.resumeVideoDecoding at "+JDvrCommon.getCallerInfo(3));
-            mASPlayer.resumeVideoDecoding();
-            mASPlayer.resumeAudioDecoding();
+            Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
+            mASPlayer.flush();
+            mASPlayer.flushDvr();
+            mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), true);
+            mPendingInputBuffer = null;
             if (cond6) { // To SMOOTH
                 if (cond8) { // To 1.0
                     Log.d(TAG, "calling ASPlayer.setTrickMode(NONE) at " + JDvrCommon.getCallerInfo(3));
@@ -867,9 +864,6 @@ public class JDvrPlayer implements JDvrMessage {
                 Log.d(TAG, "calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at " + JDvrCommon.getCallerInfo(3));
                 mASPlayer.startFast((float) mSession.mTargetSpeed);
             } else if (cond7) { // To SKIPPING
-                Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
-                mASPlayer.flush();
-                mASPlayer.flushDvr();
                 Log.d(TAG,"calling ASPlayer.setTrickMode(IONLY) at "+JDvrCommon.getCallerInfo(3));
                 mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_IONLY);
                 Log.d(TAG,"calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at "+JDvrCommon.getCallerInfo(3));
@@ -877,6 +871,9 @@ public class JDvrPlayer implements JDvrMessage {
                 mLastTrickModeTimestamp = 0;
                 mLastTrickModeTimeOffset = 0;
             }
+            Log.d(TAG,"calling ASPlayer.resumeVideoDecoding at "+JDvrCommon.getCallerInfo(3));
+            mASPlayer.resumeVideoDecoding();
+            mASPlayer.resumeAudioDecoding();
             speedTransition();
         } else if (cond4) { // To seek
             Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
