@@ -716,7 +716,7 @@ class JDvrSegment {
             }
         }
         if (iframe_only) {
-            for (int j=i; j<i+5 && j<len; j++) {
+            for (int j=i; j>Math.max(i-7,0); j--) {
                 if (mTimeOffsetIndexArray.get(j).iframe_size > 0) {
                     return j;
                 }
