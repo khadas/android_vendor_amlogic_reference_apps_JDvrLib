@@ -14,7 +14,6 @@ import android.media.tv.tuner.filter.TsRecordEvent;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
-import android.os.StatFs;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -792,33 +791,6 @@ public class JDvrRecorder implements JDvrMessage {
             }
         }
     };
-    private final Runnable mDiskSpaceCheckerRunnable = new Runnable() {
-        final static long checkingInterval = 30000L;  // in ms
-        @Override
-        public void run() {
-            mRecordingHandler.removeCallbacks(this);
-            try {
-                mRecordingHandler.postDelayed(this, checkingInterval);
-            } catch (IllegalStateException e) {
-                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                e.printStackTrace();
-                return;
-            }
-
-            final String pathPrefix = mJDvrFile.getPathPrefix();
-            final String dirname = pathPrefix.substring(0,pathPrefix.lastIndexOf('/'));
-            StatFs stat;
-            try {
-                stat = new StatFs(dirname);
-            } catch (IllegalArgumentException e) {
-                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                return;
-            }
-            final long diskAvailable = stat.getAvailableBlocksLong() * stat.getBlockSizeLong();
-            Log.d(TAG,"Free disk space: " + (diskAvailable>>20) + " MB");
-            mSession.mDiskFull = diskAvailable <= 0;
-        }
-    };
 
     // Public APIs
     /**
@@ -845,7 +817,6 @@ public class JDvrRecorder implements JDvrMessage {
         mRecordingThread.start();
         mRecordingHandler = new Handler(mRecordingThread.getLooper(), mRecordingCallback);
         mRecordingHandler.post(mStateMachineRunnable);
-        mRecordingHandler.post(mDiskSpaceCheckerRunnable);
         mServiceKey = TAG+","+mJDvrFile.getPathPrefix();
         JDvrMessageServiceLocator.registerService(mServiceKey,this);
     }
