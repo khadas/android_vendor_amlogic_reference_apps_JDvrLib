@@ -7,8 +7,10 @@ public class JDvrRecorderSettings {
     public int filterBufferSize;
     public int segmentSize;
     // DRM related
-    public boolean dvrEncrypting;
-    public int dvrEncMode;                 // 1: "r2r" mode, 2: "tse" mode
+    public boolean dvrEncrypting;          // It is true in case:
+                                           // 1) the input stream is encrypted/scrambled, or
+                                           // 2) JDvrRecorder itself needs to encrypt the input stream (self encrypting)
+    public int dvrEncMode;                 // 1: "r2r" mode, 2: "tse" mode, 3: "self encrypting" mode
     public int dvrBlockSize;               // for "r2r" mode only
     public JDvrRecorderSettings() {
         recorderBufferSize = 188 * 32768;

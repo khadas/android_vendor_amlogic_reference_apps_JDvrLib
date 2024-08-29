@@ -541,6 +541,9 @@ public class JDvrFile {
     public boolean isEncrypted() {
         return mEncrypted;
     }
+    public int getEncryptionMode() {
+        return mEncMode;
+    }
 
     // Private APIs
     public int write(byte[] buffer, int offset, int size, long pts, boolean is_iframe) throws IOException {

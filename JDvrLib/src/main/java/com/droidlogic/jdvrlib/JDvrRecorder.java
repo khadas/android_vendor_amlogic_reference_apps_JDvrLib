@@ -1,5 +1,7 @@
 package com.droidlogic.jdvrlib;
 
+import static com.droidlogic.jdvrlib.JDvrCommon.JDvrStreamType.STREAM_TYPE_OTHER;
+
 import android.media.tv.tuner.Tuner;
 import android.media.tv.tuner.dvr.DvrRecorder;
 import android.media.tv.tuner.dvr.OnRecordStatusChangedListener;
@@ -28,6 +30,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import javax.crypto.BadPaddingException;
+import javax.crypto.Cipher;
+import javax.crypto.IllegalBlockSizeException;
 
 public class JDvrRecorder implements JDvrMessage {
     private static class JDvrRecordingSession {
@@ -201,6 +208,7 @@ public class JDvrRecorder implements JDvrMessage {
     private long mTotalEvtWritten = 0;
     private String mServiceKey;
     private JDvrMessage mCounterpartJDvrPlayer;
+    private JDvrCipher mCipher = null;
 
     // Callbacks
     private final Handler.Callback mRecordingCallback = message -> {
@@ -819,6 +827,13 @@ public class JDvrRecorder implements JDvrMessage {
         mRecordingHandler.post(mStateMachineRunnable);
         mServiceKey = TAG+","+mJDvrFile.getPathPrefix();
         JDvrMessageServiceLocator.registerService(mServiceKey,this);
+        if (mSettings.dvrEncrypting && mSettings.dvrEncMode == 3) {
+            try {
+                mCipher = new JDvrCipher(Cipher.ENCRYPT_MODE);
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to create JDvrCipher, e:" + e);
+            }
+        }
     }
     /**
      * Add a stream to be recorded.
@@ -929,7 +944,7 @@ public class JDvrRecorder implements JDvrMessage {
 
     // Private APIs
     private String getLogTAG() {
-        return JDvrRecorder.class.getSimpleName()+"#"+mSession.getSessionNumber();
+        return getClass().getSimpleName()+"#"+mSession.getSessionNumber();
     }
     // Private functions
     private void onJDvrRecorderEvent(final Message msg) {
@@ -991,6 +1006,30 @@ public class JDvrRecorder implements JDvrMessage {
         final int sum = (int)mDvrRecorder.write(buffer, 0, len);
         mTotalEvtWritten += (idx1+1);
         if (sum > 0 && !mSession.mFatalIOError) {
+            if (mSettings.dvrEncrypting && mSettings.dvrEncMode == 3) {
+                IntStream.range(0, sum / 188).filter(i -> {
+                    final boolean cond1 = (buffer[i*188] == 0x47);
+                    final int pid = ((buffer[i*188+1]&0x1f)<<8)+(buffer[i*188+2]&0xff);
+                    final boolean cond2 = mSession.mStreams.stream().anyMatch(s -> s.pid == pid && s.type != STREAM_TYPE_OTHER);
+                    return cond1 && cond2;
+                }).forEach(i -> {
+                    final byte byte4 = buffer[i*188+3];
+                    final int transport_scrambling_control = ((byte4&0xC0)>>6);
+                    if (transport_scrambling_control == 0) { // Only do encryption on clear stream
+                        final int adaption_field_control = ((byte4&0x30)>>4);
+                        final int adaption_field_length = ((adaption_field_control >= 2) ? buffer[i*188+4] : 0);
+                        final int offset = 4 + adaption_field_length;
+                        final int length = 184 - adaption_field_length;
+                        try {
+                            byte[] piece = mCipher.cipher().doFinal(buffer, i*188+offset, length);
+                            System.arraycopy(piece, 0, buffer, i*188+offset, length);
+                            buffer[i*188+3] |= 0xC0;
+                        } catch (IllegalBlockSizeException | BadPaddingException e) {
+                            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+                        }
+                    }
+                });
+            }
             final long pts = mBeginPosEvent.getPts();
             mJDvrFile.write(buffer, 0, sum, pts, is_iframe);
             final long ts2 = SystemClock.elapsedRealtime();
