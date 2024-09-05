@@ -190,6 +190,10 @@ public class JDvrFile {
                      line != null;
                      line = listStream.readLine()) {
                     String[] tokens = line.split(",");
+                    if (tokens.length < 3) {
+                        Log.w(TAG,"An invalid line \""+line+"\" in list file "+mListPath+" is detected");
+                        return false;
+                    }
                     final int segment_id = Integer.parseInt(tokens[0]);
                     final long start_time = Long.parseLong(tokens[1]);
                     final long duration = Long.parseLong(tokens[2]);

@@ -11,6 +11,8 @@ extern vector<am_dvr_file_handle> vecDvrFiles;
 extern vector<am_dvr_recorder_handle> vecDvrRecorders;
 extern vector<am_dvr_player_handle> vecDvrPlayers;
 
+static void print_and_clear_exception(JNIEnv *env);
+
 am_dvr_result
 AmDvr_registerJNI(JNIEnv *env)
 {
@@ -42,15 +44,8 @@ AmDvr_File_create1(
         return JDVRLIB_JNI_ERR;
     }
     if (env->ExceptionCheck()) {
-        jthrowable e = env->ExceptionOccurred();
-        env->ExceptionClear();
-        jclass eClass = env->GetObjectClass(e);
-        jmethodID toString = env->GetMethodID(eClass, "toString", "()Ljava/lang/String;");
-        jstring message = (jstring)env->CallObjectMethod(e, toString);
-        const char* cMessage = env->GetStringUTFChars(message, NULL);
-        ALOGE("A java exception happens while calling %s, message: %s",__func__,cMessage);
-        env->ReleaseStringUTFChars(message, cMessage);
-        *phandle = nullptr;
+        ALOGE("An exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
         return JDVRLIB_JNI_ERR;
     }
     vecDvrFiles.push_back(handle);
@@ -79,15 +74,8 @@ AmDvr_File_create2(
         return JDVRLIB_JNI_ERR;
     }
     if (env->ExceptionCheck()) {
-        jthrowable e = env->ExceptionOccurred();
-        env->ExceptionClear();
-        jclass eClass = env->GetObjectClass(e);
-        jmethodID toString = env->GetMethodID(eClass, "toString", "()Ljava/lang/String;");
-        jstring message = (jstring)env->CallObjectMethod(e, toString);
-        const char* cMessage = env->GetStringUTFChars(message, NULL);
-        ALOGE("A java exception happens while calling %s, message: %s",__func__,cMessage);
-        env->ReleaseStringUTFChars(message, cMessage);
-        *phandle = nullptr;
+        ALOGE("An exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
         return JDVRLIB_JNI_ERR;
     }
     vecDvrFiles.push_back(handle);
@@ -112,15 +100,8 @@ AmDvr_File_create3(
         return JDVRLIB_JNI_ERR;
     }
     if (env->ExceptionCheck()) {
-        jthrowable e = env->ExceptionOccurred();
-        env->ExceptionClear();
-        jclass eClass = env->GetObjectClass(e);
-        jmethodID toString = env->GetMethodID(eClass, "toString", "()Ljava/lang/String;");
-        jstring message = (jstring)env->CallObjectMethod(e, toString);
-        const char* cMessage = env->GetStringUTFChars(message, NULL);
-        ALOGE("A java exception happens while calling %s, message: %s",__func__,cMessage);
-        env->ReleaseStringUTFChars(message, cMessage);
-        *phandle = nullptr;
+        ALOGE("An exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
         return JDVRLIB_JNI_ERR;
     }
     vecDvrFiles.push_back(handle);
@@ -499,15 +480,8 @@ AmDvr_Recorder_create (
         return JDVRLIB_JNI_ERR;
     }
     if (env->ExceptionCheck()) {
-        jthrowable e = env->ExceptionOccurred();
-        env->ExceptionClear();
-        jclass eClass = env->GetObjectClass(e);
-        jmethodID toString = env->GetMethodID(eClass, "toString", "()Ljava/lang/String;");
-        jstring message = (jstring)env->CallObjectMethod(e, toString);
-        const char* cMessage = env->GetStringUTFChars(message, NULL);
-        ALOGE("A java exception happens while calling %s, message: %s",__func__,cMessage);
-        env->ReleaseStringUTFChars(message, cMessage);
-        *phandle = nullptr;
+        ALOGE("An exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
         return JDVRLIB_JNI_ERR;
     }
     vecDvrRecorders.push_back(handle);
@@ -651,15 +625,8 @@ AmDvr_Player_create (
         return JDVRLIB_JNI_ERR;
     }
     if (env->ExceptionCheck()) {
-        jthrowable e = env->ExceptionOccurred();
-        env->ExceptionClear();
-        jclass eClass = env->GetObjectClass(e);
-        jmethodID toString = env->GetMethodID(eClass, "toString", "()Ljava/lang/String;");
-        jstring message = (jstring)env->CallObjectMethod(e, toString);
-        const char* cMessage = env->GetStringUTFChars(message, NULL);
-        ALOGE("A java exception happens while calling %s, message: %s",__func__,cMessage);
-        env->ReleaseStringUTFChars(message, cMessage);
-        *phandle = nullptr;
+        ALOGE("An exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
         return JDVRLIB_JNI_ERR;
     }
     vecDvrPlayers.push_back(handle);
@@ -788,5 +755,32 @@ AmDvr_deleteRecord (const char *path_prefix)
     }
     bool ret = JDvrFile::remove(env->NewStringUTF(path_prefix));
     return ret ? JDVRLIB_JNI_OK : JDVRLIB_JNI_ERR;
+}
+
+static void print_and_clear_exception(JNIEnv *env) {
+    jthrowable exception = env->ExceptionOccurred();
+    env->ExceptionClear();
+
+    jclass exceptionClass = env->GetObjectClass(exception);
+
+    jmethodID toString = env->GetMethodID(exceptionClass, "toString", "()Ljava/lang/String;");
+    jstring message = (jstring)env->CallObjectMethod(exception, toString);
+    const char* cMessage = env->GetStringUTFChars(message, NULL);
+    ALOGE("| printing exception message:%s",cMessage);
+    env->ReleaseStringUTFChars(message, cMessage);
+
+    jmethodID getStackTrace = env->GetMethodID(exceptionClass, "getStackTrace", "()[Ljava/lang/StackTraceElement;");
+    jobjectArray stackTrace = (jobjectArray)env->CallObjectMethod(exception, getStackTrace);
+    jsize stackTraceLength = env->GetArrayLength(stackTrace);
+    ALOGE("| printing exception call stack");
+    for (jsize i = 0; i < stackTraceLength; i++) {
+        jobject frame = env->GetObjectArrayElement(stackTrace, i);
+        jclass frameClass = env->GetObjectClass(frame);
+        jmethodID toString = env->GetMethodID(frameClass, "toString", "()Ljava/lang/String;");
+        jstring frameString = (jstring)env->CallObjectMethod(frame, toString);
+        const char *frameChars = env->GetStringUTFChars(frameString, NULL);
+        ALOGE("| %s", frameChars);
+        env->ReleaseStringUTFChars(frameString, frameChars);
+    }
 }
 

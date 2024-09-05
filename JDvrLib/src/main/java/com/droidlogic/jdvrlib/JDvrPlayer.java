@@ -379,8 +379,6 @@ public class JDvrPlayer implements JDvrMessage {
         mListener = ((listener != null) ? listener : new JNIJDvrPlayerListener(this));
         Log.d(TAG,"calling ASPlayer.addPlaybackListener at "+JDvrCommon.getCallerInfo(3));
         mASPlayer.addPlaybackListener(mTsPlaybackListener);
-        Log.d(TAG,"calling ASPlayer.flushDvr at "+JDvrCommon.getCallerInfo(3));
-        mASPlayer.flushDvr();
         mSession.mIsEncryptedRecording = mJDvrFile.isEncrypted();
         mSession.mEncryptionMode = mJDvrFile.getEncryptionMode();
         mPlaybackThread.start();
@@ -516,9 +514,7 @@ public class JDvrPlayer implements JDvrMessage {
             }
         } else if (mSession.mState == JDvrPlaybackSession.INITIAL_STATE) {
             final boolean cond1 = mSession.mIsStarting;
-            final boolean cond2 = mSession.mVideoDecoderInitReceived;
-            final boolean cond3 = mSession.mAudioDecoderInitReceived;
-            if (cond1 && (cond2 || cond3)) {
+            if (cond1) {
                 mSession.mState = JDvrPlaybackSession.STARTING_STATE;
                 Log.i(TAG, "State transition: INITIAL => STARTING");
             }
@@ -530,7 +526,8 @@ public class JDvrPlayer implements JDvrMessage {
             final boolean cond5 = mSession.mFirstAudioFrameReceived;
             final boolean cond6 = mSession.mIsStopping;
             final boolean cond7 = mSession.mDTVKitPMTAcquired;
-            if (cond7 && (cond1 || cond5)) {
+            final boolean cond8 = mSession.mStartingPhaseSeek2Done;
+            if (cond7 && cond8 && (cond1 || cond5)) {
                 if (cond2) {
                     mSession.mState = JDvrPlaybackSession.SMOOTH_PLAYING_STATE;
                     Log.i(TAG, "State transition: STARTING => SMOOTH_PLAYING");
@@ -644,39 +641,12 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mControllerToExit = false;
             mSession.mIsEOS = false;
         } else if ((mSession.mControllerToStart || mSession.mControllerToPause) && !mSession.mIsStarting) {
-            Log.d(TAG,"calling ASPlayer.flushDvr at "+JDvrCommon.getCallerInfo(3));
-            try { // Consider ASPlayer may have already been released at DTVKit side
-                mASPlayer.flushDvr();
-            } catch (NullPointerException e) {
-                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                mSession.mControllerToStart = false;
-                mSession.mControllerToPause = false;
-                return;
-            }
-            Log.d(TAG,"calling ASPlayer.startVideoDecoding at "+JDvrCommon.getCallerInfo(3));
-            if (mASPlayer.startVideoDecoding() < 0) {
-                Log.e(TAG, "ASPlayer.startVideoDecoding fails");
-                return;
-            }
-            mSession.mHasPausedDecoding = false;
-            if (mASPlayer.startAudioDecoding() < 0) {
-                Log.e(TAG, "ASPlayer.startAudioDecoding fails");
-                return;
-            }
-            if (mSession.mControllerToPause) {
-                Log.d(TAG,"calling ASPlayer.setTrickMode(BY_SEEK) at "+JDvrCommon.getCallerInfo(3));
-                mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_BY_SEEK);
-                Log.d(TAG,"calling ASPlayer.startFast(1.0) at "+JDvrCommon.getCallerInfo(3));
-                mASPlayer.startFast(1.0f);
-                mSession.mCurrentSpeed = 0.0f;
-            }
             mSession.mIsStarting = true;
             mSession.mHaveStopped = false;
         }
     }
     private void handlingStartingState() {
-        final boolean cond1 = mSession.mAudioDecoderInitReceived;
-        final boolean cond2 = mSession.mVideoDecoderInitReceived;
+        final boolean cond2 = mSession.mControllerToPause;
         final boolean cond3 = !mSession.mRecordingIsUpdatedLately;
         final boolean cond4 = (mSession.mTargetSeekPos != null);
         final boolean cond5 = mSession.mControllerToExit;
@@ -699,6 +669,19 @@ public class JDvrPlayer implements JDvrMessage {
                 mSession.mStartingPhaseSeek2Done = true;
                 notifyCASMetadata(mSession.mTargetSeekPos*1000);
                 mSession.mTargetSeekPos = null;
+                //Log.d(TAG,"calling ASPlayer.startVideoDecoding at "+JDvrCommon.getCallerInfo(3));
+                //mASPlayer.startVideoDecoding();
+                //mASPlayer.startAudioDecoding();
+                //mSession.mHasPausedDecoding = false;
+                if (cond2) {
+                    Log.d(TAG, "calling ASPlayer.setTrickMode(BY_SEEK) at " + JDvrCommon.getCallerInfo(3));
+                    mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_BY_SEEK);
+                    Log.d(TAG,"calling ASPlayer.startFast(1.0) at "+JDvrCommon.getCallerInfo(3));
+                    mASPlayer.startFast(1.0f);
+                    mSession.mCurrentSpeed = 0.0d;
+                }
+                mDataInjectRecords.clear();
+                mPtsRecords.clear();
             }
             mPendingInputBuffer = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
@@ -707,10 +690,8 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mIsStopping = true;
         }
         int n = 0;
-        if ((!mIsAudioOnly && cond2) || (mIsAudioOnly && cond1)) {
-            if (!cond6 || cond11 || !(cond7 && !cond8)) {
-                n = injectData(READ_LEN);
-            }
+        if (!cond6 || cond11 || !(cond7 && !cond8)) {
+            n = injectData(READ_LEN);
         }
         if (cond3 && n == -1) {
             mSession.mIsEOS = true;
@@ -1013,14 +994,7 @@ public class JDvrPlayer implements JDvrMessage {
                 return n;
             }
             if (!mSession.mDTVKitPMTAcquired) { // Only inject PSI unless PMT is acquired
-                ArrayList<JDvrRecorder.JDvrStreamInfo> streams = new ArrayList<>(mJDvrFile.getStreamsInfoAt(0));
-                IntStream.range(0,n/188).filter(i -> {
-                    final boolean cond1 = (buffer[i*188] == 0x47);
-                    final int pid = ((buffer[i*188+1]&0x1f)<<8)+(buffer[i*188+2]&0xff);
-                    final boolean cond2 = streams.stream().anyMatch(s -> s.pid == pid && s.type != STREAM_TYPE_OTHER);
-                    return cond1 && cond2;
-                }).forEach(i -> { buffer[i*188+1]=(byte)0x1f; buffer[i*188+2]=(byte)0xff; });
-                Log.d(TAG,"Nullify "+n+" bytes, "+n/188+" packets");
+                Log.d(TAG,"Injecting "+n+" bytes before PMT acquisition");
             }
             mPendingInputBuffer = new InputBuffer(buffer, 0, n);
         }
