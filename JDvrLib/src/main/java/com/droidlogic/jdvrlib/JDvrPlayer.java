@@ -11,6 +11,7 @@ import android.util.Pair;
 
 import com.amlogic.asplayer.api.ASPlayer;
 import com.amlogic.asplayer.api.InputBuffer;
+import com.amlogic.asplayer.api.StreamType;
 import com.amlogic.asplayer.api.TsPlaybackListener;
 import com.amlogic.asplayer.api.VideoTrickMode;
 import com.droidlogic.jdvrlib.OnJDvrPlayerEventListener.JDvrPlayerEvent;
@@ -54,6 +55,7 @@ public class JDvrPlayer implements JDvrMessage {
         private boolean mFirstAudioFrameReceived = false;
         private long mTimestampOfLastProgressNotify = 0;
         private long mTimestampOfLastModifiedTimeCheck = 0;
+        private long mTimestampOfLastSeek = 0;
         private boolean mRecordingIsUpdatedLately = true;
         private boolean mHasPausedDecoding = false;
         private boolean mVideoDecoderInitReceived = false;
@@ -140,6 +142,7 @@ public class JDvrPlayer implements JDvrMessage {
     private JDvrMessage mCounterpartJDvrRecorder;
     private long mLastModified2;
     private JDvrCipher mCipher = null;
+    private final boolean mIsAudioOnly;
 
     // Callbacks
     private final Handler.Callback mPlaybackCallback = message -> {
@@ -293,8 +296,16 @@ public class JDvrPlayer implements JDvrMessage {
             } else if (playbackEvent instanceof TsPlaybackListener.AudioDecoderInitCompletedEvent) {
                 mPlaybackHandler.postAtFrontOfQueue(() -> mSession.mAudioDecoderInitReceived = true);
             } else if (playbackEvent instanceof TsPlaybackListener.PtsEvent) {
-                if (((PtsEvent) playbackEvent).getPts() > 0) { // Here the pts from ASPlayer is in microsecond (us)
-                    mLastPts = ((PtsEvent) playbackEvent).getPts() * 90 / 1000;     // Convert it to original MPEG PTS in 90KHz and store it in mLastPts
+                final long curTs = SystemClock.elapsedRealtime();
+                final TsPlaybackListener.PtsEvent evt = (PtsEvent) playbackEvent;
+                // Do NOT use pts closely following seek
+                final boolean cond1 = (curTs - mSession.mTimestampOfLastSeek >= 1000);
+                // Here the pts from ASPlayer is in microsecond (us). Convert it to original MPEG PTS in 90KHz.
+                final long pts = ((PtsEvent) playbackEvent).getPts() * 90 / 1000;
+                final boolean cond2 = (pts > 0);
+                if (cond1 && cond2 && (mIsAudioOnly && evt.getStreamType() == StreamType.AUDIO
+                        || !mIsAudioOnly && evt.getStreamType() == StreamType.VIDEO)) {
+                    mLastPts = pts;
                     //Log.d(TAG,"pts:"+mLastPts);
                     if (!mPlaybackHandler.hasCallbacks(mPtsRunnable)) {
                         mPlaybackHandler.post(mPtsRunnable);
@@ -342,6 +353,7 @@ public class JDvrPlayer implements JDvrMessage {
         mPlaybackThread.start();
         mPlaybackHandler = new Handler(mPlaybackThread.getLooper(),mPlaybackCallback);
         mServiceKey = TAG+","+mJDvrFile.getPathPrefix();
+        mIsAudioOnly = (mJDvrFile.getVideoPID() == 0x1fff);
         JDvrMessageServiceLocator.registerService(mServiceKey,this);
         mCounterpartJDvrRecorder = JDvrMessageServiceLocator.getCounterpart(mServiceKey);
         if (mCounterpartJDvrRecorder != null) {
@@ -657,12 +669,11 @@ public class JDvrPlayer implements JDvrMessage {
             mPendingInputBuffer = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
         }
-        final boolean isAudioOnly = (mJDvrFile.getVideoPID() == 0x1fff);
         if (cond5) {
             mSession.mIsStopping = true;
         }
         int n = 0;
-        if ((!isAudioOnly && cond2) || (isAudioOnly && cond1)) {
+        if ((!mIsAudioOnly && cond2) || (mIsAudioOnly && cond1)) {
             if (!cond6 || cond11 || !(cond7 && !cond8)) {
                 n = injectData(READ_LEN);
             }
@@ -1043,6 +1054,7 @@ public class JDvrPlayer implements JDvrMessage {
         Log.d(TAG,"JDvrPlayer.innerSeek to "+seconds+"s");
         mPlaybackHandler.sendMessage(
                 mPlaybackHandler.obtainMessage(JDvrPlaybackStatus.CONTROLLER_STATUS_TO_SEEK,seconds));
+        mSession.mTimestampOfLastSeek = SystemClock.elapsedRealtime();
         return true;
     }
     private void notifyProgress() {

@@ -55,7 +55,7 @@ public class JDvrFile {
     private long mPtsOfLastWriteIndex = 0;
     private long mTimestampOfOrigin = 0;
     final public static int mMinIndexInterval = 300;  // in ms
-    final public static int mPtsMargin = mMinIndexInterval * 90 * 2;  // in 90KHz
+    final public static int mPtsMargin = mMinIndexInterval * 90 * 4;  // in 90KHz
     private ArrayList<JDvrStreamInfo> mCurrentRecordingStreams = new ArrayList<>();
     private boolean mPidHasChanged = false;
     private final Comparator<JDvrSegment> mStartTimeCmp = Comparator.comparingLong(JDvrSegment::getStartTime);
