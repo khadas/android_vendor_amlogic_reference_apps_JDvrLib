@@ -828,6 +828,7 @@ JDvrPlayer::JDvrPlayer(jobject asplayer, jobject file, jobject settings, on_play
             asplayer, file, settings, NULL, NULL);
     if (player != NULL) {
         mJavaJDvrPlayer = MakeGlobalRefOrDie(env, player);
+        ALOGD("Keep Java JDvrPlayer:%p in JNI",mJavaJDvrPlayer);
         env->DeleteLocalRef(player);
     }
 }

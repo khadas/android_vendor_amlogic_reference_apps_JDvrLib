@@ -341,8 +341,6 @@ public class JDvrPlayer implements JDvrMessage {
         mSession.mEncryptionMode = mJDvrFile.getEncryptionMode();
         mPlaybackThread.start();
         mPlaybackHandler = new Handler(mPlaybackThread.getLooper(),mPlaybackCallback);
-        mPlaybackHandler.post(mStateMachineRunnable);
-        mPlaybackHandler.post(mSegmentsMonitor);
         mServiceKey = TAG+","+mJDvrFile.getPathPrefix();
         JDvrMessageServiceLocator.registerService(mServiceKey,this);
         mCounterpartJDvrRecorder = JDvrMessageServiceLocator.getCounterpart(mServiceKey);
@@ -358,6 +356,9 @@ public class JDvrPlayer implements JDvrMessage {
                 Log.e(TAG, "Failed to create JDvrCipher, e:" + e);
             }
         }
+        mPlaybackHandler.postDelayed(mStateMachineRunnable,10);
+        mPlaybackHandler.post(mSegmentsMonitor);
+        Log.d(TAG,"Leaving JDvrPlayer.ctor");
     }
     /**
      * Start playing a recording or resume a paused playback.
