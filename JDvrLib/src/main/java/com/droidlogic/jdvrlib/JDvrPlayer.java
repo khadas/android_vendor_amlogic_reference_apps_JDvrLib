@@ -865,11 +865,6 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mIsStopping = true;
         }
         if (cond5) { // Change speed
-            Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
-            mASPlayer.flush();
-            mASPlayer.flushDvr();
-            mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), true);
-            mPendingInputBuffer = null;
             if (cond6) { // To SMOOTH
                 if (cond8) { // To 1.0
                     Log.d(TAG, "calling ASPlayer.setTrickMode(NONE) at " + JDvrCommon.getCallerInfo(3));
@@ -881,6 +876,11 @@ public class JDvrPlayer implements JDvrMessage {
                 Log.d(TAG, "calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at " + JDvrCommon.getCallerInfo(3));
                 mASPlayer.startFast((float) mSession.mTargetSpeed);
             } else if (cond7) { // To SKIPPING
+                Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
+                mASPlayer.flush();
+                mASPlayer.flushDvr();
+                mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), true);
+                mPendingInputBuffer = null;
                 Log.d(TAG,"calling ASPlayer.setTrickMode(IONLY) at "+JDvrCommon.getCallerInfo(3));
                 mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_IONLY);
                 Log.d(TAG,"calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at "+JDvrCommon.getCallerInfo(3));
@@ -898,10 +898,6 @@ public class JDvrPlayer implements JDvrMessage {
             mASPlayer.flush();
             mJDvrFile.seek(mSession.mTargetSeekPos*1000, false);
             mPendingInputBuffer = null;
-            Log.d(TAG,"calling ASPlayer.setTrickMode(BY_SEEK) at "+JDvrCommon.getCallerInfo(3));
-            mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_BY_SEEK);
-            Log.d(TAG,"calling ASPlayer.startFast(1.0) at "+JDvrCommon.getCallerInfo(3));
-            mASPlayer.startFast(1.0f);
             mSession.mFirstVideoFrameReceived = false;
             mSession.mFirstAudioFrameReceived = false;
             mSession.mTargetSeekPos = null;
