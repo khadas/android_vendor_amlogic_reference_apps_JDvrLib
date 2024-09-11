@@ -755,7 +755,6 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond8 = (mSession.mTargetSpeed == 1.0d);
         final boolean cond9 = !mSession.mRecordingIsUpdatedLately;
         final boolean cond10 = (curTs >= mLastTrickModeTimestamp + 1000/rate);
-        final boolean cond11 = (mPendingInputBuffer != null && mPendingInputBuffer.mBufferSize > 0);
         final boolean cond13 = mSession.mFatalIOError;
         mSession.mIsStarting = false;
         mSession.mControllerToStart = false;
@@ -788,6 +787,11 @@ public class JDvrPlayer implements JDvrMessage {
                 mASPlayer.pauseAudioDecoding();
                 mSession.mHasPausedDecoding = true;
                 mLastTrickModeTimestamp = 0;
+                Log.d(TAG, "calling ASPlayer.flushDvr/flush at " + JDvrCommon.getCallerInfo(3));
+                mASPlayer.flushDvr();
+                mASPlayer.flush();
+                mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), true);
+                mPendingInputBuffer = null;
             }
             speedTransition();
         }
@@ -802,7 +806,7 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mTargetSeekPos = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
         }
-        if (cond11) {
+        if (mPendingInputBuffer != null && mPendingInputBuffer.mBufferSize > 0) {
             injectData(mPendingInputBuffer.mBufferSize);
         } else if (cond10) { // To skip
             if (mLastTrickModeTimestamp == 0) {
@@ -965,13 +969,13 @@ public class JDvrPlayer implements JDvrMessage {
             }
             if (!mSession.mDTVKitPMTAcquired) { // Only inject PSI unless PMT is acquired
                 ArrayList<JDvrRecorder.JDvrStreamInfo> streams = new ArrayList<>(mJDvrFile.getStreamsInfoAt(0));
-                IntStream.range(0,len/188).filter(i -> {
+                IntStream.range(0,n/188).filter(i -> {
                     final boolean cond1 = (buffer[i*188] == 0x47);
                     final int pid = ((buffer[i*188+1]&0x1f)<<8)+(buffer[i*188+2]&0xff);
                     final boolean cond2 = streams.stream().anyMatch(s -> s.pid == pid && s.type != STREAM_TYPE_OTHER);
                     return cond1 && cond2;
                 }).forEach(i -> { buffer[i*188+1]=(byte)0x1f; buffer[i*188+2]=(byte)0xff; });
-                Log.d(TAG,"Nullify "+len+" bytes, "+len/188+" packets");
+                Log.d(TAG,"Nullify "+n+" bytes, "+n/188+" packets");
             }
             mPendingInputBuffer = new InputBuffer(buffer, 0, n);
         }
