@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import javax.crypto.BadPaddingException;
@@ -114,13 +115,14 @@ public class JDvrPlayer implements JDvrMessage {
                     '}';
         }
     }
-
-    private final static int READ_LEN = 188*1024;  // in bytes
+    private final static int READ_LEN = 188*1000;  // in bytes
     private final int EXIT_THRESHOLD = 1000;    // in ms
     private final static int interval1 = 1000;   // in ms
     private final static int interval2 = 300;   // in ms
     private final JDvrPlaybackSession mSession = new JDvrPlaybackSession();
-    final private String TAG = getLogTAG();
+    final private String TAG = getLogTAG("");
+    final private String TAG1 = getLogTAG("Tag1");
+    final private String TAG2 = getLogTAG("Tag2");
     private final ASPlayer mASPlayer;
     private JDvrFile mJDvrFile;
     private final JDvrPlayerSettings mSettings;
@@ -143,6 +145,8 @@ public class JDvrPlayer implements JDvrMessage {
     private long mLastModified2;
     private JDvrCipher mCipher = null;
     private final boolean mIsAudioOnly;
+    private final ArrayList<Integer> mDataInjectRecords = new ArrayList<>();
+    private final ArrayList<Long> mPtsRecords = new ArrayList<>();
 
     // Callbacks
     private final Handler.Callback mPlaybackCallback = message -> {
@@ -307,6 +311,7 @@ public class JDvrPlayer implements JDvrMessage {
                         || !mIsAudioOnly && evt.getStreamType() == StreamType.VIDEO)) {
                     mLastPts = pts;
                     //Log.d(TAG,"pts:"+mLastPts);
+                    mPtsRecords.add(pts);
                     if (!mPlaybackHandler.hasCallbacks(mPtsRunnable)) {
                         mPlaybackHandler.post(mPtsRunnable);
                     }
@@ -322,6 +327,34 @@ public class JDvrPlayer implements JDvrMessage {
             }
             //Log.d(TAG,"pts:"+mLastPts);
             mJDvrFile.updateLastPts(mLastPts);
+        }
+    };
+    private final Runnable mASPlayerMonitor = new Runnable() {
+        @Override
+        public void run() {
+            mPlaybackHandler.removeCallbacks(this);
+            try {
+                mPlaybackHandler.postDelayed(this, 1000L);
+            } catch (IllegalStateException e) {
+                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+                e.printStackTrace();
+                return;
+            }
+            final int remain = (mPendingInputBuffer != null ? mPendingInputBuffer.mBufferSize : 0);
+            final int injected = mDataInjectRecords.stream().filter(n -> n>0).mapToInt(Integer::intValue).sum()/1024;
+            final int numErrBusy = (int) mDataInjectRecords.stream().filter(n -> n==-5).count();
+            final int numErrOther = (int) mDataInjectRecords.stream().filter(n -> n<0&&n!=-5).count();
+            Log.d(TAG1, "injected "+injected+" KB, ERROR_BUSY "+numErrBusy+", other errors "+numErrOther+", pending "+remain+" bytes");
+            mDataInjectRecords.clear();
+            ArrayList<Long> arr = mPtsRecords;
+            ArrayList<Long> arr2 = IntStream.range(0, arr.size()).filter(i -> i == 0 || i == arr.size() - 1 ||
+                            !((arr.get(i-1) < arr.get(i) && arr.get(i) < arr.get(i+1)) || (arr.get(i-1) > arr.get(i) && arr.get(i) > arr.get(i+1))))
+                    .mapToObj(mPtsRecords::get).collect(Collectors.toCollection(ArrayList::new));
+            final int ptsTimeSpan = (arr2.size()>0) ? IntStream.range(0, arr2.size()-1).map(i -> (int)Math.max(0,arr2.get(i+1)-arr2.get(i))).sum() : 0;
+            Log.d(TAG2,"received "+mPtsRecords.size()+" valid pts, time span: "+(ptsTimeSpan/90)+" ms, "
+                    +(arr2.size()>2 ? "pts looped, ":"")+"outline: "+arr2.stream().map(String::valueOf).collect(Collectors.joining("...")));
+            mPtsRecords.clear();
+
         }
     };
 
@@ -370,6 +403,7 @@ public class JDvrPlayer implements JDvrMessage {
         }
         mPlaybackHandler.postDelayed(mStateMachineRunnable,10);
         mPlaybackHandler.post(mSegmentsMonitor);
+        mPlaybackHandler.post(mASPlayerMonitor);
         Log.d(TAG,"Leaving JDvrPlayer.ctor");
     }
     /**
@@ -584,8 +618,8 @@ public class JDvrPlayer implements JDvrMessage {
             onJDvrPlayerEvent(msg);
         }
     }
-    private String getLogTAG() {
-        return getClass().getSimpleName()+"#"+mSession.getSessionNumber();
+    private String getLogTAG(final String sub) {
+        return getClass().getSimpleName()+sub+"#"+mSession.getSessionNumber();
     }
     private void handlingStartState() {
     }
@@ -1024,6 +1058,7 @@ public class JDvrPlayer implements JDvrMessage {
             }
             n2 = mASPlayer.writeData(mPendingInputBuffer,0);
             //Log.d(TAG,"injectData, ASPlayer.writeData returns: "+n2);
+            mDataInjectRecords.add(n2);
         } catch (NullPointerException e) {
             //Log.w(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             return 0;
