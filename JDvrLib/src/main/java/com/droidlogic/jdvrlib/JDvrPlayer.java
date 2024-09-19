@@ -741,8 +741,8 @@ public class JDvrPlayer implements JDvrMessage {
                 Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
                 mASPlayer.flush();
                 mASPlayer.flushDvr();
-                Log.d(TAG,"calling ASPlayer.setTrickMode(IONLY) at "+JDvrCommon.getCallerInfo(3));
-                mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_IONLY);
+                Log.d(TAG,"calling ASPlayer.setTrickMode(IONLY_AVSYNC_BYPASS) at "+JDvrCommon.getCallerInfo(3));
+                mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_IONLY_AVSYNC_BYPASS);
                 Log.d(TAG,"calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at "+JDvrCommon.getCallerInfo(3));
                 mASPlayer.startFast((float)mSession.mTargetSpeed); // Should NOT give 1.0f to startFast here
                 mLastTrickModeTimestamp = 0;
@@ -923,8 +923,8 @@ public class JDvrPlayer implements JDvrMessage {
                 mASPlayer.flushDvr();
                 mJDvrFile.seek((int)mJDvrFile.getPlayingTime(), true);
                 mPendingInputBuffer = null;
-                Log.d(TAG,"calling ASPlayer.setTrickMode(IONLY) at "+JDvrCommon.getCallerInfo(3));
-                mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_IONLY);
+                Log.d(TAG,"calling ASPlayer.setTrickMode(IONLY_AVSYNC_BYPASS) at "+JDvrCommon.getCallerInfo(3));
+                mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_IONLY_AVSYNC_BYPASS);
                 Log.d(TAG,"calling ASPlayer.startFast(" + mSession.mTargetSpeed + ") at "+JDvrCommon.getCallerInfo(3));
                 mASPlayer.startFast((float)mSession.mTargetSpeed); // Should NOT give 1.0f to startFast here
                 mLastTrickModeTimestamp = 0;
