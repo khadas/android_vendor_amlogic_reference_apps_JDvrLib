@@ -646,7 +646,8 @@ public class JDvrPlayer implements JDvrMessage {
         }
     }
     private void handlingStartingState() {
-        final boolean cond2 = mSession.mControllerToPause;
+        boolean cond1 = mSession.mAudioDecoderInitReceived;
+        final boolean cond2 = mSession.mVideoDecoderInitReceived;
         final boolean cond3 = !mSession.mRecordingIsUpdatedLately;
         final boolean cond4 = (mSession.mTargetSeekPos != null);
         final boolean cond5 = mSession.mControllerToExit;
@@ -657,9 +658,19 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond10 = !mSession.mStartingPhaseSeek2Done;
         final boolean cond11 = (mSession.mEncryptionMode == 3);
         final boolean cond12 = (mSession.mEncryptionMode == 0);
-        if (cond4 && (cond9 || (cond10 && cond7 && (cond8 || cond11 || cond12)))) {
+        final boolean cond13 = mSession.mControllerToPause;
+        if (cond4 && ((cond9 && (!mIsAudioOnly || cond1)) || (cond10 && cond7 && (cond8 || cond11 || cond12)))) {
             Log.d(TAG, "calling ASPlayer.flushDvr at " + JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
+            if (cond9 && mIsAudioOnly) {
+                final long endTime = mJDvrFile.getStartTime() + mJDvrFile.duration();
+                final int minLengthToEnd = 15*1000; // in ms
+                if (endTime - mSession.mTargetSeekPos*1000 < minLengthToEnd) {
+                    final int revisedSeekPos = Math.max((int)endTime - minLengthToEnd,0);   // in ms
+                    Log.d(TAG,"move pre-seek position from "+mSession.mTargetSeekPos*1000+"ms to "+revisedSeekPos+"ms to stay away from the end");
+                    mSession.mTargetSeekPos = revisedSeekPos/1000;
+                }
+            }
             mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
             if (cond9) {
                 Log.d(TAG,"First seek to "+mSession.mTargetSeekPos+"s in starting phase");
@@ -669,11 +680,11 @@ public class JDvrPlayer implements JDvrMessage {
                 mSession.mStartingPhaseSeek2Done = true;
                 notifyCASMetadata(mSession.mTargetSeekPos*1000);
                 mSession.mTargetSeekPos = null;
-                //Log.d(TAG,"calling ASPlayer.startVideoDecoding at "+JDvrCommon.getCallerInfo(3));
-                //mASPlayer.startVideoDecoding();
-                //mASPlayer.startAudioDecoding();
-                //mSession.mHasPausedDecoding = false;
-                if (cond2) {
+                if (mIsAudioOnly) {
+                    Log.d(TAG,"waiting for the 2nd AudioDecoderInit");
+                    cond1 = mSession.mAudioDecoderInitReceived = false;
+                }
+                if (cond13) {
                     Log.d(TAG, "calling ASPlayer.setTrickMode(BY_SEEK) at " + JDvrCommon.getCallerInfo(3));
                     mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_BY_SEEK);
                     Log.d(TAG,"calling ASPlayer.startFast(1.0) at "+JDvrCommon.getCallerInfo(3));
@@ -690,8 +701,10 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mIsStopping = true;
         }
         int n = 0;
-        if (!cond6 || cond11 || !(cond7 && !cond8)) {
-            n = injectData(READ_LEN);
+        if ((!mIsAudioOnly && (cond10 || cond2)) || (mIsAudioOnly && cond1)) {
+            if (!cond6 || cond11 || !cond7 || cond8) {
+                n = injectData(READ_LEN);
+            }
         }
         if (cond3 && n == -1) {
             mSession.mIsEOS = true;
