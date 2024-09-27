@@ -151,6 +151,9 @@ public class JDvrRecorder implements JDvrMessage {
         public int toBeRemoved() {
             return (flags & TO_BE_REMOVED) > 0 ? 0 : 1;
         }
+        public int getPid() {
+            return pid;
+        }
     }
     public static class JDvrRecordingProgress {
         public int sessionNumber;
@@ -1007,26 +1010,33 @@ public class JDvrRecorder implements JDvrMessage {
         mTotalEvtWritten += (idx1+1);
         if (sum > 0 && !mSession.mFatalIOError) {
             if (mSettings.dvrEncrypting && mSettings.dvrEncMode == 3) {
+                ArrayList<Integer> avPids = mSession.mStreams.stream().filter(s -> s.type != STREAM_TYPE_OTHER)
+                        .mapToInt(JDvrStreamInfo::getPid).boxed().collect(Collectors.toCollection(ArrayList::new));
                 IntStream.range(0, sum / 188).filter(i -> {
-                    final boolean cond1 = (buffer[i*188] == 0x47);
-                    final int pid = ((buffer[i*188+1]&0x1f)<<8)+(buffer[i*188+2]&0xff);
-                    final boolean cond2 = mSession.mStreams.stream().anyMatch(s -> s.pid == pid && s.type != STREAM_TYPE_OTHER);
-                    return cond1 && cond2;
+                    final int start = i*188;
+                    final int transport_scrambling_control = ((buffer[start+3]&0xC0)>>6);
+                    if (transport_scrambling_control != 0) {  // Only do encryption on clear packets
+                        return false;
+                    }
+                    final int payload_unit_start_indicator = ((buffer[start+1]&0x40)>>6);
+                    if (payload_unit_start_indicator != 1) {
+                        return false;
+                    }
+                    final int pid = ((buffer[start+1]&0x1f)<<8)+(buffer[start+2]&0xff);
+                    return avPids.contains(pid);
                 }).forEach(i -> {
-                    final byte byte4 = buffer[i*188+3];
-                    final int transport_scrambling_control = ((byte4&0xC0)>>6);
-                    if (transport_scrambling_control == 0) { // Only do encryption on clear stream
-                        final int adaption_field_control = ((byte4&0x30)>>4);
-                        final int adaption_field_length = ((adaption_field_control >= 2) ? buffer[i*188+4] : 0);
-                        final int offset = 4 + adaption_field_length;
-                        final int length = 184 - adaption_field_length;
-                        try {
-                            byte[] piece = mCipher.cipher().doFinal(buffer, i*188+offset, length);
-                            System.arraycopy(piece, 0, buffer, i*188+offset, length);
-                            buffer[i*188+3] |= 0xC0;
-                        } catch (IllegalBlockSizeException | BadPaddingException e) {
-                            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                        }
+                    final int start = i*188;
+                    final byte byte4 = buffer[start+3];
+                    final int adaption_field_control = ((byte4&0x30)>>4);
+                    final int adaption_field_length = ((adaption_field_control >= 2) ? buffer[start+4] : 0);
+                    final int offset = 4 + adaption_field_length;
+                    final int length = 184 - adaption_field_length;
+                    try {
+                        byte[] piece = mCipher.cipher().doFinal(buffer, start+offset, length);
+                        System.arraycopy(piece, 0, buffer, start+offset, length);
+                        buffer[start+3] |= 0xC0;
+                    } catch (IllegalBlockSizeException | BadPaddingException e) {
+                        Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
                     }
                 });
             }

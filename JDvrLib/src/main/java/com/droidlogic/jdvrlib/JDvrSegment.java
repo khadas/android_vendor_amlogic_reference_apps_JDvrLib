@@ -506,6 +506,9 @@ class JDvrSegment {
         if (mLoadLevel < 4) {
             load(4);
         }
+        if (mTimeOffsetIndexArray.size() == 0) {
+            return null;
+        }
         return mTimeStreamIndexArray.get(0).pids;
     }
     public int error() {

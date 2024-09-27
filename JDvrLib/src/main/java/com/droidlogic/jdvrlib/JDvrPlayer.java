@@ -132,6 +132,7 @@ public class JDvrPlayer implements JDvrMessage {
     private final Handler mPlaybackHandler;
     private final Object mOnJDvrPlayerEventLock = new Object();
     private InputBuffer mPendingInputBuffer;
+    private boolean mBufferSelfEncrypted = false;
     private long mLastTrickModeTimestamp = 0L;
     private long mLastTrickModeTimeOffset = 0L;
     private final ArrayList<Pair<Long,Long>> mLastModifiedRecords = new ArrayList<>();
@@ -1002,7 +1003,6 @@ public class JDvrPlayer implements JDvrMessage {
                 mSession.mFatalIOError = true;
                 return 0;
             }
-            //Log.d(TAG,"injectData, JDvrFile.read returns: "+len);
             if (n == 0 || n == -1) {
                 return n;
             }
@@ -1010,46 +1010,37 @@ public class JDvrPlayer implements JDvrMessage {
                 Log.d(TAG,"Injecting "+n+" bytes before PMT acquisition");
             }
             mPendingInputBuffer = new InputBuffer(buffer, 0, n);
+            mBufferSelfEncrypted = false;
         }
         if (mPendingInputBuffer.mBufferSize <= 0) {
             mPendingInputBuffer = null;
             return 0;
         }
-        int n2;
-        try {
-            if (mSession.mIsEncryptedRecording && mSession.mEncryptionMode == 3) {
-                byte[] buffer = mPendingInputBuffer.mBuffer;
-                ArrayList<JDvrRecorder.JDvrStreamInfo> streams = new ArrayList<>(mJDvrFile.getStreamsInfoAt(0));
-                IntStream.range(0, len / 188).filter(i -> {
-                    final boolean cond1 = (buffer[i*188] == 0x47);
-                    final int pid = ((buffer[i*188+1] & 0x1f) << 8) + (buffer[i*188+2] & 0xff);
-                    final boolean cond2 = streams.stream().anyMatch(s -> s.pid == pid && s.type != STREAM_TYPE_OTHER);
-                    return cond1 && cond2;
-                }).forEach(i -> {
-                    final byte byte4 = buffer[i*188+3];
-                    final int transport_scrambling_control = ((byte4 & 0xC0) >> 6);
-                    if (transport_scrambling_control > 1) { // Only do decryption on scrambled stream
-                        final int adaption_field_control = ((byte4 & 0x30) >> 4);
-                        final int adaption_field_length = ((adaption_field_control >= 2) ? buffer[i*188+4] : 0);
-                        final int offset = 4 + adaption_field_length;
-                        final int length = 184 - adaption_field_length;
-                        try {
-                            byte[] piece = mCipher.cipher().doFinal(buffer, i*188+offset, length);
-                            System.arraycopy(piece, 0, buffer, i*188+offset, length);
-                            buffer[i*188+3] &= 0x3F;
-                        } catch (IllegalBlockSizeException | BadPaddingException e) {
-                            Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
-                        }
-                    }
-                });
-            }
-            n2 = mASPlayer.writeData(mPendingInputBuffer,0);
-            //Log.d(TAG,"injectData, ASPlayer.writeData returns: "+n2);
-            mDataInjectRecords.add(n2);
-        } catch (NullPointerException e) {
-            //Log.w(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            return 0;
+        if (mSession.mDTVKitPMTAcquired && mSession.mIsEncryptedRecording && mSession.mEncryptionMode == 3 && !mBufferSelfEncrypted) {
+            byte[] buffer = mPendingInputBuffer.mBuffer;
+            IntStream.range(0, len / 188).filter(i -> {
+                final int start = i*188;
+                final int transport_scrambling_control = ((buffer[start+3] & 0xC0) >> 6);
+                return transport_scrambling_control > 0; // Only do decryption on scrambled packets
+            }).forEach(i -> { // Do decryption
+                final int start = i*188;
+                final int adaption_field_control = ((buffer[start+3] & 0x30) >> 4);
+                final int adaption_field_length = ((adaption_field_control >= 2) ? buffer[start+4] : 0);
+                final int offset = 4 + adaption_field_length;
+                final int length = 184 - adaption_field_length;
+                try {
+                    byte[] piece = mCipher.cipher().doFinal(buffer, start+offset, length);
+                    System.arraycopy(piece, 0, buffer, start+offset, length);
+                    buffer[start+3] &= 0x3F;
+                } catch (IllegalBlockSizeException | BadPaddingException e) {
+                    Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
+                }
+            });
+            mBufferSelfEncrypted = true;
         }
+        int n2 = mASPlayer.writeData(mPendingInputBuffer,0);
+        //Log.d(TAG,"injectData, ASPlayer.writeData returns: "+n2);
+        mDataInjectRecords.add(n2);
         if (n2 == mPendingInputBuffer.mBufferSize) {
             mPendingInputBuffer = null;
         } else if (n2 > 0 && n2 < mPendingInputBuffer.mBufferSize) {
