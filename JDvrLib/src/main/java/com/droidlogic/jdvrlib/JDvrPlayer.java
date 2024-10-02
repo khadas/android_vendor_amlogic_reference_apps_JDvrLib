@@ -663,15 +663,6 @@ public class JDvrPlayer implements JDvrMessage {
         if (cond4 && ((cond9 && (!mIsAudioOnly || cond1)) || (cond10 && cond7 && (cond8 || cond11 || cond12)))) {
             Log.d(TAG, "calling ASPlayer.flushDvr at " + JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
-            if (cond9 && mIsAudioOnly) {
-                final long endTime = mJDvrFile.getStartTime() + mJDvrFile.duration();
-                final int minLengthToEnd = 15*1000; // in ms
-                if (endTime - mSession.mTargetSeekPos*1000 < minLengthToEnd) {
-                    final int revisedSeekPos = Math.max((int)endTime - minLengthToEnd,0);   // in ms
-                    Log.d(TAG,"move pre-seek position from "+mSession.mTargetSeekPos*1000+"ms to "+revisedSeekPos+"ms to stay away from the end");
-                    mSession.mTargetSeekPos = revisedSeekPos/1000;
-                }
-            }
             mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
             if (cond9) {
                 Log.d(TAG,"First seek to "+mSession.mTargetSeekPos+"s in starting phase");
@@ -705,6 +696,10 @@ public class JDvrPlayer implements JDvrMessage {
         if ((!mIsAudioOnly && (cond10 || cond2)) || (mIsAudioOnly && cond1)) {
             if (!cond6 || cond11 || !cond7 || cond8) {
                 n = injectData(READ_LEN);
+                if (n == -1 && cond10) {
+                    Log.d(TAG,"Repeat data injection on reaching end in starting phase");
+                    mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
+                }
             }
         }
         if (cond3 && n == -1) {
