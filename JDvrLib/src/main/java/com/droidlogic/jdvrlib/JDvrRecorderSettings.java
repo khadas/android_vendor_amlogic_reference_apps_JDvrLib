@@ -13,9 +13,9 @@ public class JDvrRecorderSettings {
     public int dvrEncMode;                 // 1: "r2r" mode, 2: "tse" mode, 3: "self encrypting" mode
     public int dvrBlockSize;               // for "r2r" mode only
     public JDvrRecorderSettings() {
-        recorderBufferSize = 188 * 32768;
+        recorderBufferSize = 188 * 32768 * 3;
         filterBufferSize = 188 * 4096;
-        segmentSize = 30 * 1024 * 1024;
+        segmentSize = 100 * 1024 * 1024;
         dvrEncrypting = false;
         dvrEncMode = 0;
         dvrBlockSize = 0;
