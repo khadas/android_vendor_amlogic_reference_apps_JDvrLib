@@ -369,9 +369,18 @@ class JDvrSegment {
         if (mLoadLevel < 2) {
             load(2);
         }
+        if (size%188 != 0 || size == 0) {
+            Log.w(TAG,"trying to read "+size+" bytes data which is 0 or NOT 188 aligned, so returning here");
+            return 0;
+        }
         mTsStream.seek(mLastReadOffset);
-        int ret = mTsStream.read(buffer,offset,size);
-        mLastReadOffset = (ret == -1) ? mTsStream.length() : mLastReadOffset + ret;
+        final int n = mTsStream.read(buffer,offset,size);
+        if (n == -1) {
+            mLastReadOffset = mTsStream.length();
+            return -1;
+        }
+        final int ret = n/188*188;
+        mLastReadOffset = mLastReadOffset + ret;
         return ret;
     }
     public void seek(long pos) {

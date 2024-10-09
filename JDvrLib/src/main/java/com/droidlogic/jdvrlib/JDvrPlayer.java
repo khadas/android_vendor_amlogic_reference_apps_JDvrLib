@@ -1,7 +1,5 @@
 package com.droidlogic.jdvrlib;
 
-import static com.droidlogic.jdvrlib.JDvrCommon.JDvrStreamType.STREAM_TYPE_OTHER;
-
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
@@ -768,7 +766,9 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mTargetSeekPos = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
         }
-        injectData(READ_LEN);
+        if (!mSession.mHasPausedDecoding) {
+            injectData(READ_LEN);
+        }
         if (mSession.mTimestampOfLastProgressNotify == 0
                 || curTs >= mSession.mTimestampOfLastProgressNotify + interval1) {
             notifyProgress();
@@ -894,7 +894,7 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond10 = mSession.mFirstVideoFrameReceived;
         final boolean cond11 = mSession.mFirstAudioFrameReceived;
         final boolean cond12 = !mSession.mHasPausedDecoding;
-        if (!(cond10 || cond11)) {
+        if (!mIsAudioOnly && !cond10) {
             final int len = injectData(READ_LEN);
             if (len > 0) {
                 Log.d(TAG, "injected " + len + " bytes in PAUSED state");
@@ -933,6 +933,7 @@ public class JDvrPlayer implements JDvrMessage {
             Log.d(TAG,"calling ASPlayer.resumeVideoDecoding at "+JDvrCommon.getCallerInfo(3));
             mASPlayer.resumeVideoDecoding();
             mASPlayer.resumeAudioDecoding();
+            mSession.mHasPausedDecoding = false;
             speedTransition();
         } else if (cond4) { // To seek
             Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
