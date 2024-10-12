@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
@@ -1046,7 +1047,13 @@ public class JDvrRecorder implements JDvrMessage {
                 });
             }
             final long pts = mBeginPosEvent.getPts();
-            mJDvrFile.write(buffer, 0, sum, pts, is_iframe);
+            ArrayList<Long> ptsArr = Stream.concat(Stream.of(mBeginPosEvent.getPts()),arr.subList(0,arr.indexOf(endPosEvent)+1).stream().map(TsRecordEvent::getPts))
+                    .collect(Collectors.toCollection(ArrayList::new));
+            final long duration = IntStream.range(1,ptsArr.size()).map(i -> {
+                final int diff = (int) ((ptsArr.get(i)-ptsArr.get(i-1))/90);     // in ms
+                return Math.abs(diff) <= 1000 ? diff : 0;        // ignore any pts gap greater than 1000ms
+            }).sum();
+            mJDvrFile.write(buffer, 0, sum, pts, duration, is_iframe);
             final long ts2 = SystemClock.elapsedRealtime();
             final long diff = ts2 - curTs;
             Log.d(TAG,"processed "+(arr.indexOf(endPosEvent)+1)+" TsRecordEvent, took "+diff+" ms, data len:"+len+" bytes, is_iframe:"+is_iframe+", pts:"+pts);

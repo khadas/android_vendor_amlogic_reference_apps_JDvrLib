@@ -487,6 +487,12 @@ public class JDvrPlayer implements JDvrMessage {
      */
     public boolean seek(int seconds) {
         Log.d(TAG,"JDvrLibAPI JDvrPlayer.seek to "+seconds+"s");
+        final long start = mJDvrFile.getStartTime();
+        final long end = mJDvrFile.getStartTime() + mJDvrFile.duration();
+        if (seconds * 1000L < start || seconds * 1000L > end) {
+            Log.e(TAG, "seek position "+seconds+"s is out of range ("+start+","+end+")");
+            return false;
+        }
         return innerSeek(seconds);
     }
     /**

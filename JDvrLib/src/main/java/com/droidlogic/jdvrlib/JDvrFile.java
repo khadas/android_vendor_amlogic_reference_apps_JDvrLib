@@ -52,7 +52,7 @@ public class JDvrFile {
     FileChannel mLockChannel;
     FileLock mLock;
     private long mTimestampOfLastWriteIndex = 0;
-    private long mPtsOfLastWriteIndex = 0;
+    private long mAccumulatedDuration = 0;
     private long mTimestampOfOrigin = 0;
     final public static int mMinIndexInterval = 300;  // in ms
     final public static int mPtsMargin = mMinIndexInterval * 90 * 4;  // in 90KHz
@@ -550,12 +550,10 @@ public class JDvrFile {
     }
 
     // Private APIs
-    public int write(byte[] buffer, int offset, int size, long pts, boolean is_iframe) throws IOException {
+    public int write(byte[] buffer, int offset, int size, long pts, long duration, boolean is_iframe) throws IOException {
         if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
         final long curTs = SystemClock.elapsedRealtime();
-        final long diff1 = (pts - mPtsOfLastWriteIndex)/90;     // in ms
-        final long diff2 = curTs - mTimestampOfLastWriteIndex;  // in ms
-        final long timeElapsed = ((diff1>0 && diff1<3000) || (diff2>3000 && diff1>=0) ? diff1 : diff2);
+        mAccumulatedDuration += duration;
 
         // 1. Add a segment if necessary
         {
@@ -570,10 +568,10 @@ public class JDvrFile {
                 if (lastSegment != null) {
                     // write last index
                     final String line = String.format(Locale.US,"{\"time\":%d, \"offset\":%d, \"pts\":%d}\n",
-                            lastSegment.duration()+timeElapsed,lastSegment.size(),pts);
+                            lastSegment.duration()+mAccumulatedDuration,lastSegment.size(),pts);
                     lastSegment.writeIndex(line.getBytes(), line.length());
                     mTimestampOfLastWriteIndex = curTs;
-                    mPtsOfLastWriteIndex = pts;
+                    mAccumulatedDuration = 0;
                     updateStatFile(false);
                     updateListFile(false);
                 }
@@ -599,7 +597,7 @@ public class JDvrFile {
         final long newSize = size() + size;
         {
             final boolean cond1 = (currSegment.size() == 0);
-            final long timeOffsetOfSegment = cond1 ? 0 : currSegment.duration()+timeElapsed;
+            final long timeOffsetOfSegment = cond1 ? 0 : currSegment.duration()+mAccumulatedDuration;
             final long timeOffsetFromOrigin = currSegment.getStartTime()+timeOffsetOfSegment;
             final boolean cond2 = mPidHasChanged;
             if (cond1 || cond2) {
@@ -620,7 +618,7 @@ public class JDvrFile {
                 currSegment.writeIndex(line.getBytes(), line.length());
                 mPrevCASMetaData = mCurrCASMetaData;
                 mTimestampOfLastWriteIndex = curTs;
-                mPtsOfLastWriteIndex = pts;
+                mAccumulatedDuration = 0;
                 updateStatFile(false);
                 updateListFile(false);
             }
