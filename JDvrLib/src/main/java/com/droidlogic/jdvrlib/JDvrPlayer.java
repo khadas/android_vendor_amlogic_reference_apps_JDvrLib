@@ -66,6 +66,7 @@ public class JDvrPlayer implements JDvrMessage {
         private boolean mCASReady = false;
         private boolean mStartingPhaseSeek1Done = false;
         private boolean mStartingPhaseSeek2Done = false;
+        private boolean mIsTimeshift = false;
 
         public JDvrPlaybackSession() {
             mSessionNumber = JDvrCommon.generateSessionNumber();
@@ -380,6 +381,7 @@ public class JDvrPlayer implements JDvrMessage {
         mASPlayer.addPlaybackListener(mTsPlaybackListener);
         mSession.mIsEncryptedRecording = mJDvrFile.isEncrypted();
         mSession.mEncryptionMode = mJDvrFile.getEncryptionMode();
+        mSession.mIsTimeshift = mJDvrFile.isTimeshift();
         mPlaybackThread.start();
         mPlaybackHandler = new Handler(mPlaybackThread.getLooper(),mPlaybackCallback);
         mServiceKey = TAG+","+mJDvrFile.getPathPrefix();
@@ -718,9 +720,10 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond7 = isSkippingPlaySpeed(mSession.mTargetSpeed);
         final boolean cond9 = !mSession.mRecordingIsUpdatedLately;
         final boolean cond13 = mSession.mFatalIOError;
+        final boolean cond14 = !mSession.mIsTimeshift;
         mSession.mIsStarting = false;
         mSession.mControllerToStart = false;
-        if (cond1 && cond9) { // To STOPPING
+        if (cond1 && cond9 && cond14) { // To STOPPING
             mSession.mIsEOS = true;
             mSession.mIsStopping = true;
         } else if (cond2 || cond13) { // To STOPPING
@@ -794,9 +797,10 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond9 = !mSession.mRecordingIsUpdatedLately;
         final boolean cond10 = (curTs >= mLastTrickModeTimestamp + 1000/rate);
         final boolean cond13 = mSession.mFatalIOError;
+        final boolean cond14 = !mSession.mIsTimeshift;
         mSession.mIsStarting = false;
         mSession.mControllerToStart = false;
-        if (cond1 && cond9) { // To STOPPING
+        if (cond1 && cond9 && cond14) { // To STOPPING
             mSession.mIsEOS = true;
             mSession.mIsStopping = true;
         } else if (cond2 || cond13) { // To STOPPING
@@ -894,13 +898,14 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond10 = mSession.mFirstVideoFrameReceived;
         final boolean cond11 = mSession.mFirstAudioFrameReceived;
         final boolean cond12 = !mSession.mHasPausedDecoding;
+        final boolean cond14 = !mSession.mIsTimeshift;
         if (!mIsAudioOnly && !cond10) {
             final int len = injectData(READ_LEN);
             if (len > 0) {
                 Log.d(TAG, "injected " + len + " bytes in PAUSED state");
             }
         }
-        if (cond1 && cond9) { // To STOPPING
+        if (cond1 && cond9 && cond14) { // To STOPPING
             mSession.mIsEOS = true;
             mSession.mIsStopping = true;
         } else if (cond2) { // To STOPPING
