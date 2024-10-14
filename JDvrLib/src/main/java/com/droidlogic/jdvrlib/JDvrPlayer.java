@@ -347,12 +347,16 @@ public class JDvrPlayer implements JDvrMessage {
             Log.d(TAG1, "injected "+injected+" KB, ERROR_BUSY "+numErrBusy+", other errors "+numErrOther+", pending "+remain+" bytes");
             mDataInjectRecords.clear();
             ArrayList<Long> arr = mPtsRecords;
-            ArrayList<Long> arr2 = IntStream.range(0, arr.size()).filter(i -> i == 0 || i == arr.size() - 1 ||
-                            !((arr.get(i-1) < arr.get(i) && arr.get(i) < arr.get(i+1)) || (arr.get(i-1) > arr.get(i) && arr.get(i) > arr.get(i+1))))
-                    .mapToObj(mPtsRecords::get).collect(Collectors.toCollection(ArrayList::new));
-            final int ptsTimeSpan = (arr2.size()>0) ? IntStream.range(0, arr2.size()-1).map(i -> (int)Math.max(0,arr2.get(i+1)-arr2.get(i))).sum() : 0;
-            Log.d(TAG2,"received "+mPtsRecords.size()+" valid pts, time span: "+(ptsTimeSpan/90)+" ms, "
-                    +(arr2.size()>2 ? "pts looped, ":"")+"outline: "+arr2.stream().map(String::valueOf).collect(Collectors.joining("...")));
+            try {
+                ArrayList<Long> arr2 = IntStream.range(0, arr.size()).filter(i -> i == 0 || i == arr.size() - 1 ||
+                                !((arr.get(i - 1) < arr.get(i) && arr.get(i) < arr.get(i + 1)) || (arr.get(i - 1) > arr.get(i) && arr.get(i) > arr.get(i + 1))))
+                        .mapToObj(mPtsRecords::get).collect(Collectors.toCollection(ArrayList::new));
+                final int ptsTimeSpan = (arr2.size() > 0) ? IntStream.range(0, arr2.size() - 1).map(i -> (int) Math.max(0, arr2.get(i + 1) - arr2.get(i))).sum() : 0;
+                Log.d(TAG2, "received " + mPtsRecords.size() + " valid pts, time span: " + (ptsTimeSpan / 90) + " ms, "
+                        + (arr2.size() > 2 ? "pts looped, " : "") + "outline: " + arr2.stream().map(String::valueOf).collect(Collectors.joining("...")));
+            } catch (NullPointerException e) {
+                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+            }
             mPtsRecords.clear();
 
         }
