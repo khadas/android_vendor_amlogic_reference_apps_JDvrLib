@@ -1,5 +1,7 @@
 package com.droidlogic.jdvrlib;
 
+import static com.amlogic.asplayer.api.AVSyncMode.AMASTER;
+
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
@@ -383,6 +385,7 @@ public class JDvrPlayer implements JDvrMessage {
         mListener = ((listener != null) ? listener : new JNIJDvrPlayerListener(this));
         Log.d(TAG,"calling ASPlayer.addPlaybackListener at "+JDvrCommon.getCallerInfo(3));
         mASPlayer.addPlaybackListener(mTsPlaybackListener);
+        mASPlayer.setSyncMode(AMASTER);
         mSession.mIsEncryptedRecording = mJDvrFile.isEncrypted();
         mSession.mEncryptionMode = mJDvrFile.getEncryptionMode();
         mSession.mIsTimeshift = mJDvrFile.isTimeshift();
