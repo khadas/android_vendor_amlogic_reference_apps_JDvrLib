@@ -797,6 +797,9 @@ static jint native_notifyJDvrPlayerEvent(JNIEnv *env, jobject jListener,
         event.firstSegmentId = env->GetIntField(obj,gPlaybackProgressCtx.firstSegmentIdField);
         event.lastSegmentId = env->GetIntField(obj,gPlaybackProgressCtx.lastSegmentIdField);
         event.numberOfSegments = env->GetIntField(obj,gPlaybackProgressCtx.numberOfSegmentsField);
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        event.updateTime = ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
         ((JDvrPlayer*)(*it))->callback((am_dvr_player_event)what,(void*)&event);
     } else if (what == AM_DVR_PLAYER_EVENT_CAS_METADATA) {
         jstring jstr = (jstring)obj;

@@ -84,6 +84,7 @@ typedef struct {
     int         firstSegmentId;
     int         lastSegmentId;
     int         numberOfSegments;
+    long long   updateTime;     // in ms, from system bootup
 } am_dvr_playback_progress;
 
 #ifdef __cplusplus
