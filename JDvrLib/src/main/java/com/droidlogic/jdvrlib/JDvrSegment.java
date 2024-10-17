@@ -13,15 +13,20 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.io.StringReader;
+import java.nio.ByteBuffer;
+import java.nio.channels.AsynchronousFileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.stream.IntStream;
 
 class JDvrSegment {
@@ -31,7 +36,8 @@ class JDvrSegment {
     final private int mSegmentID;
     final private String mTsPath;
     private File mTsFile = null;
-    private RandomAccessFile mTsStream = null;
+    private RandomAccessFile mTsStream = null;  // for recording
+    private AsynchronousFileChannel mAsyncFileChannel = null;   // for playback
     final private String mIndexPath;
     private File mIndexFile = null;
     private RandomAccessFile mIndexStream = null;
@@ -212,7 +218,11 @@ class JDvrSegment {
                     mTsFile = new File(mTsPath);
                 }
                 if (mTsStream == null) {
-                    mTsStream = new RandomAccessFile(mTsFile, ((mMode == 0) ? "rw" : "r"));
+                    if (mMode == 0) {
+                        mTsStream = new RandomAccessFile(mTsFile, "rw");
+                    } else {
+                        mAsyncFileChannel = AsynchronousFileChannel.open(Paths.get(mTsPath), StandardOpenOption.READ);
+                    }
                 }
                 if (mIndexFile == null) {
                     mIndexFile = new File(mIndexPath);
@@ -373,13 +383,40 @@ class JDvrSegment {
             Log.w(TAG,"trying to read "+size+" bytes data which is 0 or NOT 188 aligned, so returning here");
             return 0;
         }
-        mTsStream.seek(mLastReadOffset);
-        final int n = mTsStream.read(buffer,offset,size);
-        if (n == -1) {
-            mLastReadOffset = mTsStream.length();
+        ByteBuffer byteBuf = ByteBuffer.allocate(size);
+        final long start = SystemClock.elapsedRealtime();
+        Future<Integer> operation = mAsyncFileChannel.read(byteBuf,mLastReadOffset);
+        boolean diskChecked = false;
+        while (!operation.isDone()) {
+            final long cur = SystemClock.elapsedRealtime();
+            final long diff = cur - start;
+            if (diff>100 && !diskChecked) {
+                Log.w(TAG,"JDvrSegment.read took too much time: "+diff+" ms. Check if disk is still available.");
+                File test = new File(mTsPath+".test");
+                if (test.createNewFile()) {
+                    test.delete();
+                }
+                diskChecked = true;
+            }
+            try {
+                Thread.sleep(3);    // for avoiding busy loop
+            } catch (InterruptedException e) {
+                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+            }
+        }
+        int bytesRead = 0;
+        try {
+            bytesRead = operation.get();
+        } catch (InterruptedException | ExecutionException e) {
+            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+        }
+        if (bytesRead == -1) {
+            mLastReadOffset = mAsyncFileChannel.size();
             return -1;
         }
-        final int ret = n/188*188;
+        final int ret = bytesRead/188*188;
+        byteBuf.flip();
+        byteBuf.get(buffer,offset,ret);
         mLastReadOffset = mLastReadOffset + ret;
         return ret;
     }
@@ -392,9 +429,7 @@ class JDvrSegment {
             load(2);
         }
         try {
-            pos = Math.min(pos,mTsStream.length());
-            mTsStream.seek(pos);
-            mLastReadOffset = pos;
+            mLastReadOffset = Math.min(pos, mAsyncFileChannel.size());
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             e.printStackTrace();
@@ -405,8 +440,13 @@ class JDvrSegment {
             return;
         }
         try {
-            mTsStream.close();
-            mTsStream = null;
+            if (mTsStream != null) {
+                mTsStream.close();
+                mTsStream = null;
+            }
+            if (mAsyncFileChannel != null) {
+                mAsyncFileChannel.close();
+            }
             mIndexStream.close();
             mIndexStream = null;
         } catch (IOException | NullPointerException e) {
