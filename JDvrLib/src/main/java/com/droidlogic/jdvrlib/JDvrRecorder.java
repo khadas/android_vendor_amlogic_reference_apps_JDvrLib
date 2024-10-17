@@ -1034,7 +1034,7 @@ public class JDvrRecorder implements JDvrMessage {
                     final int start = i*188;
                     final byte byte4 = buffer[start+3];
                     final int adaption_field_control = ((byte4&0x30)>>4);
-                    final int adaption_field_length = ((adaption_field_control >= 2) ? buffer[start+4] : 0);
+                    final int adaption_field_length = ((adaption_field_control >= 2) ? buffer[start+4]&0xFF : 0);
                     final int offset = 4 + adaption_field_length;
                     final int length = 184 - adaption_field_length;
                     try {

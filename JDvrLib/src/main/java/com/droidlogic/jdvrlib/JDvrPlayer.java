@@ -1046,7 +1046,7 @@ public class JDvrPlayer implements JDvrMessage {
             }).forEach(i -> { // Do decryption
                 final int start = i*188;
                 final int adaption_field_control = ((buffer[start+3] & 0x30) >> 4);
-                final int adaption_field_length = ((adaption_field_control >= 2) ? buffer[start+4] : 0);
+                final int adaption_field_length = ((adaption_field_control >= 2) ? buffer[start+4]&0xFF : 0);
                 final int offset = 4 + adaption_field_length;
                 final int length = 184 - adaption_field_length;
                 try {
