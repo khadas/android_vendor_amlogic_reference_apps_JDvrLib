@@ -57,7 +57,27 @@ class JDvrSegment {
     private final Comparator<JDvrSegmentTimeOffsetIndex> mIndexTimeCmp = Comparator.comparingLong(idx -> idx.time);
     private final Comparator<JDvrSegmentTimeOffsetIndex> mIndexOffsetCmp = Comparator.comparingLong(idx -> idx.offset);
     private final ArrayList<JDvrSegmentTimeStreamIndex> mTimeStreamIndexArray = new ArrayList<>();
+    private final ArrayList<JDvrNewlyReadIndex> mNewlyReadIndexArray = new ArrayList<>();
 
+    public static class JDvrNewlyReadIndex {
+        int segment_id;
+        int index;
+        long time;                  // in ms
+        long timeOffsetFromOrigin;  // in ms
+        long pts;               // in 90KHz
+        long pts_length;        // in 90KHz
+        public JDvrNewlyReadIndex() {
+            this.segment_id = -1;
+            this.index = -1;
+            this.time = 0;
+            this.timeOffsetFromOrigin = 0;
+            this.pts = 0;
+            this.pts_length = 0;
+        }
+        public String toString() {
+            return "{seg#"+segment_id+", idx:"+index+", seg_time:"+time+", abs_time:"+timeOffsetFromOrigin+", pts:"+pts+", pts_length:"+pts_length+"}";
+        }
+    }
     private static class JDvrSegmentTimeOffsetIndex {
         long time;
         long offset;
@@ -417,7 +437,32 @@ class JDvrSegment {
         final int ret = bytesRead/188*188;
         byteBuf.flip();
         byteBuf.get(buffer,offset,ret);
-        mLastReadOffset = mLastReadOffset + ret;
+        if (ret>0) {
+            Integer i1 = findMatchingIndexByOffset(mLastReadOffset);
+            Integer i2 = findMatchingIndexByOffset(mLastReadOffset+ret);
+            if (i1 != null) {
+                if (i2 == null) {
+                    i2 = i1;
+                }
+                mNewlyReadIndexArray.clear();
+                for (int i=i1; i<=i2; i++) {
+                    JDvrNewlyReadIndex idx = new JDvrNewlyReadIndex();
+                    idx.segment_id = id();
+                    idx.index = i;
+                    idx.time = mTimeOffsetIndexArray.get(i).time;
+                    idx.timeOffsetFromOrigin = getStartTime() + idx.time;
+                    idx.pts = mTimeOffsetIndexArray.get(i).pts;
+                    if (i+1<mTimeOffsetIndexArray.size()) {
+                        final long diff = mTimeOffsetIndexArray.get(i+1).pts - idx.pts;
+                        idx.pts_length = (diff>0 ? diff : (mTimeOffsetIndexArray.get(i+1).time-mTimeOffsetIndexArray.get(i).time)*90);
+                    } else {
+                        idx.pts_length = JDvrFile.mMinIndexInterval*90;
+                    }
+                    mNewlyReadIndexArray.add(idx);
+                }
+            }
+        }
+        mLastReadOffset += ret;
         return ret;
     }
     public void seek(long pos) {
@@ -583,6 +628,9 @@ class JDvrSegment {
             return idx.time <= timeOffset && idx.cas_metadata != null && idx.cas_metadata.length()>0;
         }).findFirst().orElse(-1);
         return (pos >= 0) ? mTimeOffsetIndexArray.get(pos).cas_metadata : null;
+    }
+    public ArrayList<JDvrNewlyReadIndex> getNewlyReadIndexArray() {
+        return mNewlyReadIndexArray;
     }
     // Private functions
     private JDvrSegmentTimeOffsetIndex parseTimeOffsetIndex(final String line) {

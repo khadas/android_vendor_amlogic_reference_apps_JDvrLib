@@ -61,14 +61,14 @@ public class JDvrFile {
     private final Comparator<JDvrSegment> mStartTimeCmp = Comparator.comparingLong(JDvrSegment::getStartTime);
     private int mSegmentIdBeingRead = 0;
     private int mLastLoadedSegmentId = -1;
-    private long mPlayingTime = 0L;     // in ms
-    private long mLastPts = 0L;
     private String mCurrCASMetaData = "";
     private String mPrevCASMetaData = "";
     // Drm related
     private boolean mEncrypted = false;
     private int mEncMode = 0;
     private int mBlockSize = 0;
+    private final ArrayList<JDvrSegment.JDvrNewlyReadIndex> mOngoingIndexArray = new ArrayList<>();    // for playback
+    private final ArrayList<Integer> mOngoingSeekArray = new ArrayList<>();
 
     // Public APIs
     /**
@@ -633,7 +633,7 @@ public class JDvrFile {
         }
         return ret;
     }
-    public int read(byte[] buffer, int offset, int size) throws IOException {
+    public int read(byte[] buffer, int offset, int size, boolean for_psi) throws IOException {
         if (mType < 2) { throw new RuntimeException("Cannot do this under Recording situation"); }
         JDvrSegment seg = mSegments.stream().filter(s -> (s.id() == mSegmentIdBeingRead)).findFirst().orElse(null);
         if (seg == null) {
@@ -656,6 +656,9 @@ public class JDvrFile {
                     throw new IOException("JDvrSegment has error "+err);
                 }
             }
+        }
+        if (n>0 && !for_psi) {
+            mOngoingIndexArray.addAll(seg.getNewlyReadIndexArray());
         }
         return n;
     }
@@ -688,9 +691,8 @@ public class JDvrFile {
         mSegments.forEach(seg -> seg.seek(0));
         segment.seek(offset);
         mSegmentIdBeingRead = segment.id();
-        mPlayingTime = ms;
-        updateLastPts(segment.getPtsOf(timeOffset));
         Log.i(TAG,"JDvrFile.seek to ms:"+ms+" (seg#"+i+" + "+timeOffset+"ms)");
+        mOngoingSeekArray.add(ms);
         return true;
     }
     public JDvrSegment getFirstSegment() {
@@ -710,33 +712,9 @@ public class JDvrFile {
      */
     public long getPlayingTime() {
         if (mType < 2) { throw new RuntimeException("Cannot do this under Recording situation"); }
-        final int segIdx = segmentsIndexOf(mPlayingTime);
-        if (segIdx == -1) {
-            Log.e(TAG,"Cannot get segment for time "+mPlayingTime);
-            return -1L;
-        }
-        final int nextIdx = segIdx+1;
-        final JDvrSegment currSeg = mSegments.get(segIdx);
-        final long refTime = Math.max(mPlayingTime-currSeg.getStartTime()-1000,0);
-        // Search pts in current index file.
-        Long newSegmentPlayingTime = currSeg.findPtsFrom(mLastPts,refTime);
-        if (newSegmentPlayingTime != null) {
-            mPlayingTime = currSeg.getStartTime() + newSegmentPlayingTime;
-            //Log.d(TAG,"Finding PTS1 "+mLastPts+" from seg#"+currSeg.id()+"+off:"+refTime+"ms returns segmentPlayingTime:"+newSegmentPlayingTime+"ms PlayingTime:"+mPlayingTime+"ms");
-        } else if (nextIdx<mSegments.size()) {
-            final JDvrSegment nextSeg = mSegments.get(nextIdx);
-            // Continue to search pts in next index file.
-            newSegmentPlayingTime = nextSeg.findPtsFrom(mLastPts,0L);
-            if (newSegmentPlayingTime != null) {
-                mPlayingTime = nextSeg.getStartTime() + newSegmentPlayingTime;
-                //Log.d(TAG,"Finding PTS2 "+mLastPts+" from seg#"+nextSeg.id()+"+off:"+refTime+"ms returns segmentPlayingTime:"+newSegmentPlayingTime+"ms PlayingTime:"+mPlayingTime+"ms");
-            }
-        }
-        if (newSegmentPlayingTime == null) {
-            Log.w(TAG,"Cannot find out matching index for pts "+mLastPts+" in seg#"
-                    +currSeg.id()+" starting from offset:"+refTime+"ms (and seg#"+(currSeg.id()+1)+" if any)");
-        }
-        return (newSegmentPlayingTime != null) ? mPlayingTime : -1L;
+        final long seekPosition = getLastOngoingSeekPosition();   // in ms
+        final long ptsPosition = (mOngoingIndexArray.size() > 0) ? mOngoingIndexArray.get(0).timeOffsetFromOrigin : -1L;
+        return (seekPosition == -1 ? ptsPosition : seekPosition);
     }
 
     /**
@@ -813,7 +791,25 @@ public class JDvrFile {
         return (duration > 0L && duration != Integer.MAX_VALUE);
     }
     public void updateLastPts(long pts) {
-        mLastPts = pts;
+        final int size = mOngoingIndexArray.size();
+        for (int i=0; i<size; i++) {
+            final long pts0 = mOngoingIndexArray.get(i).pts;
+            final long pts1 = mOngoingIndexArray.get(i).pts+mOngoingIndexArray.get(i).pts_length;
+            final long playingTime = mOngoingIndexArray.get(i).timeOffsetFromOrigin;
+            final int size2 = mOngoingSeekArray.size();
+            if (size2 > 0) {
+                for (int j = size2-1; j >= 0; j--) {
+                    if (mOngoingSeekArray.get(j)/1000 == playingTime/1000) {
+                        mOngoingSeekArray.subList(0,j+1).clear();
+                        break;
+                    }
+                }
+            }
+            if (pts >= pts0 && pts <= pts1 && i>0) {
+                mOngoingIndexArray.subList(0,i).clear();
+                break;
+            }
+        }
     }
     public ArrayList<JDvrStreamInfo> getStreamsInfoAt(long time) {
         if (mType < 2) { throw new RuntimeException("Cannot do this under Recording situation"); }
@@ -853,6 +849,10 @@ public class JDvrFile {
         }
         metadata = currSeg.getInitialCASMetaData();
         return  metadata;
+    }
+    public int getLastOngoingSeekPosition() {
+        final int n = mOngoingSeekArray.size();
+        return (n>0 ? mOngoingSeekArray.get(n-1) : -1);
     }
 
     // Private functions

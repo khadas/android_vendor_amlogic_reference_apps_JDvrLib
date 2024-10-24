@@ -1,6 +1,7 @@
 package com.droidlogic.jdvrlib;
 
 import static com.amlogic.asplayer.api.AVSyncMode.AMASTER;
+import static com.droidlogic.jdvrlib.JDvrCommon.JDvrStreamType.STREAM_TYPE_OTHER;
 
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -56,7 +57,6 @@ public class JDvrPlayer implements JDvrMessage {
         private boolean mFirstAudioFrameReceived = false;
         private long mTimestampOfLastProgressNotify = 0;
         private long mTimestampOfLastModifiedTimeCheck = 0;
-        private long mTimestampOfLastSeek = 0;
         private boolean mRecordingIsUpdatedLately = true;
         private boolean mHasPausedDecoding = false;
         private boolean mVideoDecoderInitReceived = false;
@@ -116,14 +116,15 @@ public class JDvrPlayer implements JDvrMessage {
                     '}';
         }
     }
-    private final static int READ_LEN = 188*1000;  // in bytes
     private final int EXIT_THRESHOLD = 1000;    // in ms
     private final static int interval1 = 1000;   // in ms
     private final static int interval2 = 300;   // in ms
+    private final boolean mIsAudioOnly;
+    private final int mReadLen;  // in bytes
     private final JDvrPlaybackSession mSession = new JDvrPlaybackSession();
-    final private String TAG = getLogTAG("");
-    final private String TAG1 = getLogTAG("Tag1");
-    final private String TAG2 = getLogTAG("Tag2");
+    private final String TAG = getLogTAG("");
+    private final String TAG1 = getLogTAG("Tag1");
+    private final String TAG2 = getLogTAG("Tag2");
     private final ASPlayer mASPlayer;
     private JDvrFile mJDvrFile;
     private final JDvrPlayerSettings mSettings;
@@ -146,7 +147,6 @@ public class JDvrPlayer implements JDvrMessage {
     private JDvrMessage mCounterpartJDvrRecorder;
     private long mLastModified2;
     private JDvrCipher mCipher = null;
-    private final boolean mIsAudioOnly;
     private final ArrayList<Integer> mDataInjectRecords = new ArrayList<>();
     private final ArrayList<Long> mPtsRecords = new ArrayList<>();
 
@@ -304,12 +304,10 @@ public class JDvrPlayer implements JDvrMessage {
             } else if (playbackEvent instanceof TsPlaybackListener.PtsEvent) {
                 final long curTs = SystemClock.elapsedRealtime();
                 final TsPlaybackListener.PtsEvent evt = (PtsEvent) playbackEvent;
-                // Do NOT use pts closely following seek
-                final boolean cond1 = (curTs - mSession.mTimestampOfLastSeek >= 1000);
                 // Here the pts from ASPlayer is in microsecond (us). Convert it to original MPEG PTS in 90KHz.
-                final long pts = ((PtsEvent) playbackEvent).getPts() * 90 / 1000;
-                final boolean cond2 = (pts > 0);
-                if (cond1 && cond2 && (mIsAudioOnly && evt.getStreamType() == StreamType.AUDIO
+                final long pts = ((PtsEvent) playbackEvent).getPts() * 90 / 1000 + 1;
+                final boolean cond1 = (pts > 0);
+                if (cond1 && (mIsAudioOnly && evt.getStreamType() == StreamType.AUDIO
                         || !mIsAudioOnly && evt.getStreamType() == StreamType.VIDEO)) {
                     mLastPts = pts;
                     //Log.d(TAG,"pts:"+mLastPts);
@@ -393,6 +391,7 @@ public class JDvrPlayer implements JDvrMessage {
         mPlaybackHandler = new Handler(mPlaybackThread.getLooper(),mPlaybackCallback);
         mServiceKey = TAG+","+mJDvrFile.getPathPrefix();
         mIsAudioOnly = (mJDvrFile.getVideoPID() == 0x1fff);
+        mReadLen = mIsAudioOnly ? 188*100 : 188*1000;
         JDvrMessageServiceLocator.registerService(mServiceKey,this);
         mCounterpartJDvrRecorder = JDvrMessageServiceLocator.getCounterpart(mServiceKey);
         if (mCounterpartJDvrRecorder != null) {
@@ -486,7 +485,7 @@ public class JDvrPlayer implements JDvrMessage {
      * @return true if operation is successful, or false if there is any problem.
      */
     public boolean seek(int seconds) {
-        Log.d(TAG,"JDvrLibAPI JDvrPlayer.seek to "+seconds+"s");
+        Log.d(TAG,"JDvrLibAPI JDvrPlayer.seek to "+seconds+"s ("+seconds/3600+":"+seconds%3600/60+":"+seconds%60+")");
         final long start = mJDvrFile.getStartTime();
         final long end = mJDvrFile.getStartTime() + mJDvrFile.duration();
         if (seconds * 1000L < start || seconds * 1000L > end) {
@@ -506,7 +505,15 @@ public class JDvrPlayer implements JDvrMessage {
         if (msg.what != JDvrPlaybackStatus.RECORDER_STATUS_FILE_MODIFIED) {
             Log.d(TAG, "JDvrLibAPI JDvrPlayer.sendMessage what:" + msg.what + ", arg1:" + msg.arg1 + ", arg2:" + msg.arg2);
         }
-        mPlaybackHandler.sendMessage(msg);
+        if (msg.what == JDvrPlaybackStatus.DTVKIT_STATUS_PMT_ACQUIRED) {
+            mPlaybackHandler.postAtFrontOfQueue(() -> {
+                mSession.mDTVKitPMTAcquired = true;
+                Log.d(TAG,"DTVKIT_STATUS_PMT_ACQUIRED is received");
+                mStateMachineRunnable.run();
+            });
+        } else {
+            mPlaybackHandler.sendMessage(msg);
+        }
         return true;
     }
 
@@ -703,7 +710,6 @@ public class JDvrPlayer implements JDvrMessage {
                 mPtsRecords.clear();
             }
             mPendingInputBuffer = null;
-            mPlaybackHandler.removeCallbacks(mPtsRunnable);
         }
         if (cond5) {
             mSession.mIsStopping = true;
@@ -711,7 +717,7 @@ public class JDvrPlayer implements JDvrMessage {
         int n = 0;
         if ((!mIsAudioOnly && (cond10 || cond2)) || (mIsAudioOnly && cond1)) {
             if (!cond6 || cond11 || !cond7 || cond8) {
-                n = injectData(READ_LEN);
+                n = injectData(mReadLen);
                 if (n == -1 && cond10 && cond4) {
                     Log.d(TAG,"Repeat data injection on reaching end in starting phase");
                     mJDvrFile.seek(mSession.mTargetSeekPos * 1000, false);
@@ -783,7 +789,7 @@ public class JDvrPlayer implements JDvrMessage {
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
         }
         if (!mSession.mHasPausedDecoding) {
-            injectData(READ_LEN);
+            injectData(mReadLen);
         }
         if (mSession.mTimestampOfLastProgressNotify == 0
                 || curTs >= mSession.mTimestampOfLastProgressNotify + interval1) {
@@ -876,7 +882,6 @@ public class JDvrPlayer implements JDvrMessage {
             newOffset = Math.max(newOffset,mJDvrFile.getStartTime());
             mJDvrFile.seek((int)newOffset, true);
             mPendingInputBuffer = null;
-            mPlaybackHandler.removeCallbacks(mPtsRunnable);
             final int iframe_size = mJDvrFile.getIFrameSizeAt((int)newOffset);
             // To avoid inject duplicated I-frames. Assuming different frames are in different size.
             if (iframe_size != mLastIframeSize && iframe_size > 0) {
@@ -912,8 +917,9 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond11 = mSession.mFirstAudioFrameReceived;
         final boolean cond12 = !mSession.mHasPausedDecoding;
         final boolean cond14 = !mSession.mIsTimeshift;
-        if (!mIsAudioOnly && !cond10) {
-            final int len = injectData(READ_LEN);
+        final boolean cond15 = (mJDvrFile.getLastOngoingSeekPosition() != -1);
+        if (!mIsAudioOnly && (!cond10 || cond15)) {
+            final int len = injectData(mReadLen);
             if (len > 0) {
                 Log.d(TAG, "injected " + len + " bytes in PAUSED state");
             }
@@ -1018,7 +1024,7 @@ public class JDvrPlayer implements JDvrMessage {
             // Only allow to read new data when there is no pending data.
             final int n;
             try {
-                n = mJDvrFile.read(buffer,0,len);
+                n = mJDvrFile.read(buffer,0,len,!mSession.mDTVKitPMTAcquired);
             } catch (IOException e) {
                 Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
                 mSession.mFatalIOError = true;
@@ -1028,7 +1034,14 @@ public class JDvrPlayer implements JDvrMessage {
                 return n;
             }
             if (!mSession.mDTVKitPMTAcquired) { // Only inject PSI unless PMT is acquired
-                Log.d(TAG,"Injecting "+n+" bytes before PMT acquisition");
+                ArrayList<JDvrRecorder.JDvrStreamInfo> streams = new ArrayList<>(mJDvrFile.getStreamsInfoAt(0));
+                ArrayList<Integer> avPids = streams.stream().filter(s -> s.type != STREAM_TYPE_OTHER)
+                        .mapToInt(JDvrRecorder.JDvrStreamInfo::getPid).boxed().collect(Collectors.toCollection(ArrayList::new));
+                IntStream.range(0,n/188).filter(i -> {
+                    final int pid = ((buffer[i*188+1]&0x1f)<<8)+(buffer[i*188+2]&0xff);
+                    return avPids.contains(pid);
+                }).forEach(i -> { buffer[i*188+1]=(byte)0x1f; buffer[i*188+2]=(byte)0xff; });
+                Log.d(TAG,"Nullify "+n+" bytes, "+n/188+" packets");
             }
             mPendingInputBuffer = new InputBuffer(buffer, 0, n);
             mBufferSelfEncrypted = false;
@@ -1088,17 +1101,13 @@ public class JDvrPlayer implements JDvrMessage {
         Log.d(TAG,"JDvrPlayer.innerSeek to "+seconds+"s");
         mPlaybackHandler.sendMessage(
                 mPlaybackHandler.obtainMessage(JDvrPlaybackStatus.CONTROLLER_STATUS_TO_SEEK,seconds));
-        mSession.mTimestampOfLastSeek = SystemClock.elapsedRealtime();
         return true;
     }
     private void notifyProgress() {
-        long playingTime = mJDvrFile.getPlayingTime();
+        final long playingTime = mJDvrFile.getPlayingTime();
         if (playingTime == -1) {
             Log.w(TAG,"Failed to get playing time, so skip notifying progress this time");
             return;
-        }
-        if (mSession.mCurrentSpeed<0.0d && mLastTrickModeTimeOffset == 0 && playingTime<EXIT_THRESHOLD) {
-            playingTime = 0;
         }
         JDvrPlaybackProgress progress = new JDvrPlaybackProgress();
         progress.sessionNumber = mSession.mSessionNumber;
@@ -1106,14 +1115,12 @@ public class JDvrPlayer implements JDvrMessage {
         progress.speed = mSession.mCurrentSpeed;
         progress.duration = mJDvrFile.duration();
         progress.startTime = mJDvrFile.getStartTime();
-        progress.endTime = progress.startTime + progress.duration;
-        progress.currTime = playingTime;
+        progress.endTime = mEndTime = progress.startTime + progress.duration;
+        progress.currTime = mPlayingTime = playingTime;
         progress.numberOfSegments = mJDvrFile.getNumberOfSegments();
         progress.firstSegmentId = mJDvrFile.getFirstSegmentId();
         progress.lastSegmentId = mJDvrFile.getLastSegmentId();
         progress.currSegmentId = mJDvrFile.getSegmentIdBeingRead();
-        mPlayingTime = progress.currTime;
-        mEndTime = progress.endTime;
         Message msg = new Message();
         msg.what = JDvrPlayerEvent.NOTIFY_PROGRESS;
         msg.obj = progress;
