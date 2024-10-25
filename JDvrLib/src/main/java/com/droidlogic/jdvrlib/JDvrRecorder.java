@@ -907,8 +907,10 @@ public class JDvrRecorder implements JDvrMessage {
     public boolean stop () {
         Log.d(TAG, "JDvrLibAPI JDvrRecorder.stop");
         final long ts1 = SystemClock.elapsedRealtime();
-        mRecordingHandler.sendMessage(
-                mRecordingHandler.obtainMessage(JDvrRecordingStatus.CONTROLLER_STATUS_TO_EXIT,null));
+        if (mRecordingThread.isAlive()) {
+            mRecordingHandler.sendMessage(
+                    mRecordingHandler.obtainMessage(JDvrRecordingStatus.CONTROLLER_STATUS_TO_EXIT, null));
+        }
         try {
             mRecordingThread.join(1000);
         } catch (InterruptedException e) {

@@ -1014,7 +1014,6 @@ public class JDvrFile {
             reader.endObject();
         } catch (IOException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            e.printStackTrace();
             return null;
         }
         return info;
