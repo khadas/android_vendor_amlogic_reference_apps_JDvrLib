@@ -415,6 +415,10 @@ public class JDvrFile {
     }
     public static long size2(String pathPrefix) {
         final String statPath = pathPrefix + ".stat";
+        File statFile = new File(statPath);
+        if (!statFile.exists() || statFile.length() == 0) {
+            repairFiles(pathPrefix);
+        }
         JDvrStatFileInfo info = parseStatFile(statPath);
         return (info != null) ? info.size : 0L;
     }
@@ -655,6 +659,8 @@ public class JDvrFile {
                 if (err > 0) {
                     throw new IOException("JDvrSegment has error "+err);
                 }
+            } else {
+                return -1;
             }
         }
         if (n>0 && !for_psi) {
@@ -683,16 +689,17 @@ public class JDvrFile {
             Log.w(TAG,"seek: timeOffset "+timeOffset+" is invalid");
             return false;
         }
-        final long offset = segment.getOffsetOf(timeOffset, iframe_only);
-        if (offset < 0) {
-            Log.w(TAG,"seek: offset "+offset+" is invalid");
+        final JDvrSegment.JDvrSegmentTimeOffsetIndex index = segment.getOffsetOf(timeOffset, iframe_only);
+        if (index.offset < 0) {
+            Log.w(TAG,"seek: offset "+index.offset+" is invalid");
             return false;
         }
+        final int ms2 = (int)(segment.getStartTime() + index.time);
         mSegments.forEach(seg -> seg.seek(0));
-        segment.seek(offset);
+        segment.seek(index.offset);
         mSegmentIdBeingRead = segment.id();
-        Log.i(TAG,"JDvrFile.seek to ms:"+ms+" (seg#"+i+" + "+timeOffset+"ms)");
-        mOngoingSeekArray.add(ms);
+        Log.i(TAG,"JDvrFile.seek("+ms+","+iframe_only+"), revised ms:"+ms2+", seg#"+i+" + "+timeOffset+"ms)");
+        mOngoingSeekArray.add(ms2);
         return true;
     }
     public JDvrSegment getFirstSegment() {

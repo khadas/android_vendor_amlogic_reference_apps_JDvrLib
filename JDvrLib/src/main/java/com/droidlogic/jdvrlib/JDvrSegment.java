@@ -78,7 +78,7 @@ class JDvrSegment {
             return "{seg#"+segment_id+", idx:"+index+", seg_time:"+time+", abs_time:"+timeOffsetFromOrigin+", pts:"+pts+", pts_length:"+pts_length+"}";
         }
     }
-    private static class JDvrSegmentTimeOffsetIndex {
+    public static class JDvrSegmentTimeOffsetIndex {
         long time;
         long offset;
         long pts;
@@ -267,7 +267,8 @@ class JDvrSegment {
                     if (indexInfo != null) {
                         JDvrSegmentTimeOffsetIndex idx1 = parseTimeOffsetIndex(indexInfo);
                         if (idx1 != null) {
-                            mDuration = idx1.time;
+                            final long tsFileLen = mTsFile.length();
+                            mDuration = (idx1.offset > tsFileLen ? getTimeOffsetOf(tsFileLen) : idx1.time);
                             cond1 = true;
                         }
                     }
@@ -565,14 +566,14 @@ class JDvrSegment {
     public int getLoadLevel() {
         return mLoadLevel;
     }
-    public long getOffsetOf(final long time, boolean iframe_only) {
+    public JDvrSegmentTimeOffsetIndex getOffsetOf(final long time, boolean iframe_only) {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
         Integer i = findMatchingIndexByTimeOffset(time, iframe_only);
         final int len = mTimeOffsetIndexArray.size();
         if (i == null) {
             i = len-1;
         }
-        return (i >= 0 && len > i) ? mTimeOffsetIndexArray.get(i).offset : -1;
+        return (i >= 0 && len > i) ? mTimeOffsetIndexArray.get(i) : null;
     }
     public long getPtsOf(final long time) {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
