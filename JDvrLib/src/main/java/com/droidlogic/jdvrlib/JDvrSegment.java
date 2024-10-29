@@ -775,13 +775,17 @@ class JDvrSegment {
     }
     private Integer findMatchingIndexByOffset(long offset) {
         if (mMode == 0) { throw new RuntimeException("Cannot do this under Recording situation"); }
-        final int len = mTimeOffsetIndexArray.size();
+        int len = mTimeOffsetIndexArray.size();
         final boolean cond1 = (len == 0);
         final boolean cond2 = (!cond1 && mTimeOffsetIndexArray.get(len - 1).offset < offset);
         final boolean cond3 = (mLoadLevel < 4);
         final boolean cond4 = (mLoadLevel == 4);
         if (cond1 || cond3 || (cond2 && cond4)) {
             load(4);
+            len = mTimeOffsetIndexArray.size();
+            if (len == 0) {
+                return null;
+            }
         }
         final JDvrSegmentTimeOffsetIndex ref = new JDvrSegmentTimeOffsetIndex(0L,offset,0L);
         int i = Collections.binarySearch(mTimeOffsetIndexArray,ref,mIndexOffsetCmp);
@@ -805,6 +809,9 @@ class JDvrSegment {
         if (cond1 || cond3 || (cond2 && cond4)) {
             load(4);
             len = mTimeOffsetIndexArray.size();
+            if (len == 0) {
+                return null;
+            }
         }
         final JDvrSegmentTimeOffsetIndex ref = new JDvrSegmentTimeOffsetIndex(time,0L,0L);
         int i = Collections.binarySearch(mTimeOffsetIndexArray,ref,mIndexTimeCmp);
