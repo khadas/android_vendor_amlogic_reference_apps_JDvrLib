@@ -700,8 +700,8 @@ public class JDvrPlayer implements JDvrMessage {
                     cond1 = mSession.mAudioDecoderInitReceived = false;
                 }
                 if (cond13) {
-                    Log.d(TAG, "calling ASPlayer.setTrickMode(BY_SEEK) at " + JDvrCommon.getCallerInfo(3));
-                    mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_BY_SEEK);
+                    Log.d(TAG, "calling ASPlayer.setTrickMode(PAUSE_NEXT) at " + JDvrCommon.getCallerInfo(3));
+                    mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_PAUSE_NEXT);
                     Log.d(TAG,"calling ASPlayer.startFast(1.0) at "+JDvrCommon.getCallerInfo(3));
                     mASPlayer.startFast(1.0f);
                     mSession.mCurrentSpeed = 0.0d;
@@ -965,8 +965,8 @@ public class JDvrPlayer implements JDvrMessage {
             mASPlayer.flush();
             mJDvrFile.seek(mSession.mTargetSeekPos*1000, false);
             mPendingInputBuffer = null;
-            Log.d(TAG,"calling ASPlayer.setTrickMode(BY_SEEK) at "+JDvrCommon.getCallerInfo(3));
-            mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_BY_SEEK);
+            Log.d(TAG,"calling ASPlayer.setTrickMode(PAUSE_NEXT) at "+JDvrCommon.getCallerInfo(3));
+            mASPlayer.setTrickMode(VideoTrickMode.TRICK_MODE_PAUSE_NEXT);
             Log.d(TAG,"calling ASPlayer.startFast(1.0) at "+JDvrCommon.getCallerInfo(3));
             mASPlayer.startFast(1.0f);
             mSession.mFirstVideoFrameReceived = false;
