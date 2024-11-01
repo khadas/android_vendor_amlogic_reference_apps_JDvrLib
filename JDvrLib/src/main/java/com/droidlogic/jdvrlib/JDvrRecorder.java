@@ -215,7 +215,63 @@ public class JDvrRecorder implements JDvrMessage {
     private JDvrCipher mCipher = null;
     private byte [] mTsBuf = new byte [1880*1024];
 
-    // Callbacks
+    private final Runnable mStateMachineRunnable = new Runnable() {
+        @Override
+        public void run() {
+            // Before post, remove any state machine runnable in the queue.
+            mRecordingHandler.removeCallbacks(this);
+            // Schedule it to run 100ms/10ms later which will result in a loop execution of state machine runnable.
+            try {
+                final long delay = (mSession.mState == JDvrRecordingSession.STARTED_STATE || mSession.mState == JDvrRecordingSession.PAUSED_STATE) ? 100L : 10L;
+                mRecordingHandler.postDelayed(this, delay);
+            } catch (IllegalStateException e) {
+                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+                e.printStackTrace();
+                return;
+            }
+
+            updateState();
+
+            // Rules for this function and sub handling*State functions:
+            // 1. Call Tuner APIs
+            // 2. Update status
+            // 3. Do *NOT* change state
+            { // Update "STREAM_ON" status
+                final long curTs = SystemClock.elapsedRealtime();
+                final boolean cond1 = (curTs-mSession.mTimestampOfLastDataReception < timeout1);
+                final boolean cond2 = (mSession.mTimestampForStreamOffReference != 0);
+                final boolean cond3 = (curTs-mSession.mTimestampForStreamOffReference >= timeout1);
+                if (cond1 && (mSession.mStreamOn != Boolean.TRUE)) {
+                    mSession.mStreamOn = Boolean.TRUE;
+                    Message msg = new Message();
+                    msg.what = JDvrRecorderEvent.NOTIFY_DEBUG_MSG;
+                    msg.obj = "STREAM_ON";
+                    onJDvrRecorderEvent(msg);
+                    Log.i(TAG,"STREAM_ON");
+                } else if (cond2 && cond3 && (mSession.mStreamOn != Boolean.FALSE)) {
+                    mSession.mStreamOn = Boolean.FALSE;
+                    Message msg = new Message();
+                    msg.what = JDvrRecorderEvent.NOTIFY_DEBUG_MSG;
+                    msg.obj = "STREAM_OFF";
+                    onJDvrRecorderEvent(msg);
+                    Log.i(TAG,"STREAM_OFF");
+                }
+            }
+            if (mSession.mState == JDvrRecordingSession.START_STATE) {
+                handlingStartState();
+            } else if (mSession.mState == JDvrRecordingSession.INITIAL_STATE) {
+                handlingInitialState();
+            } else if (mSession.mState == JDvrRecordingSession.STARTING_STATE) {
+                handlingStartingState();
+            } else if (mSession.mState == JDvrRecordingSession.STARTED_STATE) {
+                handlingStartedState();
+            } else if (mSession.mState == JDvrRecordingSession.PAUSED_STATE) {
+                handlingPausedState();
+            } else if (mSession.mState == JDvrRecordingSession.STOPPING_STATE) {
+                handlingStoppingState();
+            }
+        }
+    };
     private final Handler.Callback mRecordingCallback = message -> {
         //Log.d(TAG, "JDvrRecorder receives message, what:" + message.what);
         // Rules:
@@ -263,6 +319,7 @@ public class JDvrRecorder implements JDvrMessage {
             Log.d(TAG,"PLAYER_STATUS_DOWN is received");
             mCounterpartJDvrPlayer = null;
         }
+        mStateMachineRunnable.run();
         return false;
     };
     private final Executor mRecorderExecutor = new Executor() {
@@ -286,6 +343,7 @@ public class JDvrRecorder implements JDvrMessage {
                         Message msg = new Message();
                         msg.what = JDvrRecorderEvent.NOTIFY_DATA_COMING;
                         onJDvrRecorderEvent(msg);
+                        mStateMachineRunnable.run();
                     }
                     //Log.d(TAG,"TsRecordEvent pid:"+recordEvent.getPacketId()+", offset:"+recordEvent.getDataLength()+", pts:"+recordEvent.getPts()+", sc:"+String.format("0x%08x",recordEvent.getScIndexMask()));
                 }
@@ -752,62 +810,6 @@ public class JDvrRecorder implements JDvrMessage {
         mSession.mPidChanged = false;
         Log.d(TAG,"Streams after: "+(mSession.mStreams.size()>0 ? mSession.mStreams.stream().map(JDvrStreamInfo::toString2).collect(Collectors.joining(", ")) : "null"));
     }
-    private final Runnable mStateMachineRunnable = new Runnable() {
-        @Override
-        public void run() {
-            // Before post, remove any state machine runnable in the queue.
-            mRecordingHandler.removeCallbacks(this);
-            // Schedule it to run 20 ms later which will result in a loop execution of state machine runnable.
-            try {
-                mRecordingHandler.postDelayed(this, 20L);
-            } catch (IllegalStateException e) {
-                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                e.printStackTrace();
-                return;
-            }
-
-            updateState();
-
-            // Rules for this function and sub handling*State functions:
-            // 1. Call Tuner APIs
-            // 2. Update status
-            // 3. Do *NOT* change state
-            { // Update "STREAM_ON" status
-                final long curTs = SystemClock.elapsedRealtime();
-                final boolean cond1 = (curTs-mSession.mTimestampOfLastDataReception < timeout1);
-                final boolean cond2 = (mSession.mTimestampForStreamOffReference != 0);
-                final boolean cond3 = (curTs-mSession.mTimestampForStreamOffReference >= timeout1);
-                if (cond1 && (mSession.mStreamOn != Boolean.TRUE)) {
-                    mSession.mStreamOn = Boolean.TRUE;
-                    Message msg = new Message();
-                    msg.what = JDvrRecorderEvent.NOTIFY_DEBUG_MSG;
-                    msg.obj = "STREAM_ON";
-                    onJDvrRecorderEvent(msg);
-                    Log.i(TAG,"STREAM_ON");
-                } else if (cond2 && cond3 && (mSession.mStreamOn != Boolean.FALSE)) {
-                    mSession.mStreamOn = Boolean.FALSE;
-                    Message msg = new Message();
-                    msg.what = JDvrRecorderEvent.NOTIFY_DEBUG_MSG;
-                    msg.obj = "STREAM_OFF";
-                    onJDvrRecorderEvent(msg);
-                    Log.i(TAG,"STREAM_OFF");
-                }
-            }
-            if (mSession.mState == JDvrRecordingSession.START_STATE) {
-                handlingStartState();
-            } else if (mSession.mState == JDvrRecordingSession.INITIAL_STATE) {
-                handlingInitialState();
-            } else if (mSession.mState == JDvrRecordingSession.STARTING_STATE) {
-                handlingStartingState();
-            } else if (mSession.mState == JDvrRecordingSession.STARTED_STATE) {
-                handlingStartedState();
-            } else if (mSession.mState == JDvrRecordingSession.PAUSED_STATE) {
-                handlingPausedState();
-            } else if (mSession.mState == JDvrRecordingSession.STOPPING_STATE) {
-                handlingStoppingState();
-            }
-        }
-    };
 
     // Public APIs
     /**
