@@ -4,6 +4,7 @@ import android.os.SystemClock;
 import android.util.JsonReader;
 import android.util.Log;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -69,6 +70,7 @@ public class JDvrFile {
     private int mBlockSize = 0;
     private final ArrayList<JDvrSegment.JDvrNewlyReadIndex> mOngoingIndexArray = new ArrayList<>();    // for playback
     private final ArrayList<Integer> mOngoingSeekArray = new ArrayList<>();
+    private String mListContentFromRecorder = "";
 
     // Public APIs
     /**
@@ -172,58 +174,84 @@ public class JDvrFile {
         }
     }
     private boolean load() {
+        if (mType < 2) { throw new RuntimeException("Cannot do this under Recording situation"); }
         if (mSegments.size() > 0) {
             return true;
         }
         Log.i(TAG,"loading recording " + mPathPrefix);
-        File listFile = new File(mListPath);
-        if (listFile.exists()) {
-            RandomAccessFile listStream;
-            try {
-                listStream = new RandomAccessFile(listFile, "r");
-                listStream.getFD().sync();
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
-            try {
-                for (String line = listStream.readLine();
-                     line != null;
-                     line = listStream.readLine()) {
-                    String[] tokens = line.split(",");
-                    if (tokens.length < 3) {
-                        Log.w(TAG,"An invalid line \""+line+"\" in list file "+mListPath+" is detected");
-                        return false;
-                    }
-                    final int segment_id = Integer.parseInt(tokens[0]);
-                    final long start_time = Long.parseLong(tokens[1]);
-                    final long duration = Long.parseLong(tokens[2]);
-                    JDvrSegment segment = new JDvrSegment(mPathPrefix, segment_id, (mType == 2 ? 1 : 0), 0);
-                    segment.setStartTime(start_time);
-                    segment.setDuration(duration);
-                    mSegments.add(segment);
-                    mLastLoadedSegmentId = segment.id();
+        RandomAccessFile listStream;
+        try {
+            listStream = new RandomAccessFile(mListPath, "r");
+            listStream.getFD().sync();
+        } catch (IOException e) {
+            Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
+            e.printStackTrace();
+            return false;
+        }
+        try {
+            for (String line = listStream.readLine();
+                 line != null;
+                 line = listStream.readLine()) {
+                String[] tokens = line.split(",");
+                if (tokens.length < 3) {
+                    Log.w(TAG, "An invalid line \"" + line + "\" in list file " + mListPath + " is detected");
+                    return false;
                 }
-            } catch (IOException | NumberFormatException e) {
-                Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                e.printStackTrace();
-                return false;
+                final int segment_id = Integer.parseInt(tokens[0]);
+                final long start_time = Long.parseLong(tokens[1]);
+                final long duration = Long.parseLong(tokens[2]);
+                JDvrSegment segment = new JDvrSegment(mPathPrefix, segment_id, (mType == 2 ? 1 : 0), 0);
+                segment.setStartTime(start_time);
+                segment.setDuration(duration);
+                mSegments.add(segment);
+                mLastLoadedSegmentId = segment.id();
             }
             if (mSegments.size() == 0) {
-                Log.e(TAG,"Fails to load any segment");
-                return false;
+                if (mListContentFromRecorder.length() > 0) {
+                    Log.w(TAG, "Fails to load any segment from .list file, so try to use list content from JDvrRecorder message instead");
+                    BufferedReader reader = new BufferedReader(new StringReader(mListContentFromRecorder));
+                    for (String line = reader.readLine();
+                         line != null;
+                         line = reader.readLine()) {
+                        String[] tokens = line.split(",");
+                        if (tokens.length < 3) {
+                            Log.w(TAG, "An invalid line \"" + line + "\" is detected");
+                            return false;
+                        }
+                        final int segment_id = Integer.parseInt(tokens[0]);
+                        final long start_time = Long.parseLong(tokens[1]);
+                        final long duration = Long.parseLong(tokens[2]);
+                        JDvrSegment segment = new JDvrSegment(mPathPrefix, segment_id, (mType == 2 ? 1 : 0), 0);
+                        segment.setStartTime(start_time);
+                        segment.setDuration(duration);
+                        mSegments.add(segment);
+                        mLastLoadedSegmentId = segment.id();
+                    }
+                    if (mSegments.size() == 0) {
+                        Log.e(TAG, "Fails to load any segment from .list file and JDvrRecorder message");
+                        return false;
+                    }
+                } else {
+                    Log.e(TAG, "Fails to load any segment from .list file");
+                    return false;
+                }
             }
-            mSegmentIdBeingRead = mSegments.get(0).id();
+        } catch (IOException | NumberFormatException e) {
+            Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
+            e.printStackTrace();
+            return false;
         }
-        if (mType == 2) {
-            JDvrStatFileInfo info = parseStatFile(mStatPath);
-            if (info != null) {
-                mLimitSize = (info.limit_size > 0 ? info.limit_size : Long.MAX_VALUE);
-                mLimitSeconds = (info.limit_duration > 0 ? info.limit_duration : Integer.MAX_VALUE);
-                mEncrypted = info.encrypted;
-                mEncMode = info.enc_mode;
-                mBlockSize = info.block_size;
-            }
+        mSegmentIdBeingRead = mSegments.get(0).id();
+        JDvrStatFileInfo info = parseStatFile(mStatPath);
+        if (info == null) {
+            Log.e(TAG,"load() fails due to bad .stat file");
+            return false;
         }
+        mLimitSize = (info.limit_size > 0 ? info.limit_size : Long.MAX_VALUE);
+        mLimitSeconds = (info.limit_duration > 0 ? info.limit_duration : Integer.MAX_VALUE);
+        mEncrypted = info.encrypted;
+        mEncMode = info.enc_mode;
+        mBlockSize = info.block_size;
         return true;
     }
     /**
@@ -552,6 +580,16 @@ public class JDvrFile {
     public int getEncryptionMode() {
         return mEncMode;
     }
+    public String getListContent() {
+        return mListContentFromRecorder;
+    }
+    public boolean setListContent(String content) {
+        mListContentFromRecorder = content;
+        if (content.length() < 40) {
+            Log.d(TAG, "list content: " + mListContentFromRecorder.replace("\n", ";"));
+        }
+        return true;
+    }
 
     // Private APIs
     public int write(byte[] buffer, int offset, int size, long pts, long duration, boolean is_iframe) throws IOException {
@@ -784,10 +822,10 @@ public class JDvrFile {
     }
     public boolean updateListFile(boolean sync_mode) throws IOException {
         if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
-        final String lines = mSegments.stream().map(JDvrSegment::toString).collect(Collectors.joining(""));
+        mListContentFromRecorder = mSegments.stream().map(JDvrSegment::toString).collect(Collectors.joining(""));
         try (RandomAccessFile listStream = new RandomAccessFile(mListPath,sync_mode?"rws":"rw")) {
             listStream.setLength(0);
-            listStream.write(lines.getBytes(), 0, lines.length());
+            listStream.write(mListContentFromRecorder.getBytes(), 0, mListContentFromRecorder.length());
         }
         return true;
     }
@@ -806,7 +844,8 @@ public class JDvrFile {
             final int size2 = mOngoingSeekArray.size();
             if (size2 > 0) {
                 for (int j = size2-1; j >= 0; j--) {
-                    if (mOngoingSeekArray.get(j)/1000 == playingTime/1000) {
+                    final int diff = (int) playingTime/1000 - mOngoingSeekArray.get(j)/1000;    // in sec
+                    if (diff >= 0 && diff <= 2) {
                         mOngoingSeekArray.subList(0,j+1).clear();
                         break;
                     }
@@ -931,26 +970,10 @@ public class JDvrFile {
         }
         try {
             mLockChannel = new RandomAccessFile(mLockPath, "rw").getChannel();
-            if (trunc) {
-                Log.d(TAG,"lock(0-200) for trunc");
-                mLock = mLockChannel.tryLock(0,200,false);
-                if (mLock != null) {
-                    removeAssociatedFiles(mPathPrefix);
-                    Log.d(TAG, "unlock(0-200) for trunc");
-                    mLock.release();
-                } else {
-                    throw new RuntimeException("Cannot acquire lock for trunc");
-                }
-            }
             Log.d(TAG,"lock(0-100) for recording");
             mLock = mLockChannel.tryLock(0, 100, false);
             if (mLock == null) {
                 throw new RuntimeException("Cannot acquire lock for recording");
-            }
-            if (!(load() || load() || load())) {
-                Log.d(TAG,"unlock(0-100) for recording");
-                mLock.release();
-                throw new RuntimeException("Fails to load recording files");
             }
         } catch (IOException e) {
             throw new RuntimeException(e);

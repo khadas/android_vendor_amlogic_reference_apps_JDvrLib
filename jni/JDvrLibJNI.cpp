@@ -4,6 +4,7 @@
 
 #include <vector>
 #include <algorithm>
+#include <cstdlib>
 
 using namespace std;
 
@@ -37,6 +38,11 @@ AmDvr_File_create1(
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
         return JDVRLIB_JNI_ERR;
     }
+    if (env->ExceptionCheck()) {
+        ALOGE("An unhandled exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
+        abort();
+    }
     jboolean jtrunc = (trunc ? JNI_TRUE : JNI_FALSE);
     auto handle = new JDvrFile(env->NewStringUTF(path_prefix),jtrunc);
     if (handle == nullptr) {
@@ -67,6 +73,11 @@ AmDvr_File_create2(
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
         return JDVRLIB_JNI_ERR;
     }
+    if (env->ExceptionCheck()) {
+        ALOGE("An unhandled exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
+        abort();
+    }
     jboolean jtrunc = (trunc ? JNI_TRUE : JNI_FALSE);
     auto handle = new JDvrFile(env->NewStringUTF(path_prefix),limit_size,limit_seconds,jtrunc);
     if (handle == nullptr) {
@@ -93,6 +104,11 @@ AmDvr_File_create3(
     if (env == nullptr) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
         return JDVRLIB_JNI_ERR;
+    }
+    if (env->ExceptionCheck()) {
+        ALOGE("An unhandled exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
+        abort();
     }
     auto handle = new JDvrFile(env->NewStringUTF(path_prefix));
     if (handle == nullptr) {
@@ -466,6 +482,11 @@ AmDvr_Recorder_create (
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
         return JDVRLIB_JNI_ERR;
     }
+    if (env->ExceptionCheck()) {
+        ALOGE("An unhandled exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
+        abort();
+    }
     auto it = find(vecDvrFiles.begin(),vecDvrFiles.end(),params->jdvrfile_handle);
     if (it == vecDvrFiles.end()) {
         ALOGE("%s, given handle %p is invalid",__func__,params->jdvrfile_handle);
@@ -573,14 +594,22 @@ AmDvr_Recorder_stop (
         am_dvr_recorder_handle handle)
 {
     ALOGD("%s, enter",__func__);
+    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    if (env == nullptr) {
+        ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
+        return JDVRLIB_JNI_ERR;
+    }
     auto it = find(vecDvrRecorders.begin(),vecDvrRecorders.end(),handle);
     if (it == vecDvrRecorders.end()) {
         ALOGE("%s, given handle %p is invalid",__func__,handle);
         return JDVRLIB_JNI_ERR;
     }
     JDvrRecorder* p = (JDvrRecorder*)*it;
-    bool ret = p->stop();
-    return ret ? JDVRLIB_JNI_OK : JDVRLIB_JNI_ERR;
+    if (!p->stop()) {
+        ALOGE("%s, JDvrRecorder didn't stop successfully. Abort here",__func__);
+        abort();
+    }
+    return JDVRLIB_JNI_OK;
 }
 
 am_dvr_result
@@ -612,6 +641,11 @@ AmDvr_Player_create (
     if (env == nullptr) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
         return JDVRLIB_JNI_ERR;
+    }
+    if (env->ExceptionCheck()) {
+        ALOGE("An unhandled exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
+        abort();
     }
     auto it = find(vecDvrFiles.begin(),vecDvrFiles.end(),params->jdvrfile_handle);
     if (it == vecDvrFiles.end()) {

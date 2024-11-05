@@ -13,6 +13,7 @@ import android.media.tv.tuner.filter.RecordSettings;
 import android.media.tv.tuner.filter.Settings;
 import android.media.tv.tuner.filter.TsFilterConfiguration;
 import android.media.tv.tuner.filter.TsRecordEvent;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
@@ -910,22 +911,20 @@ public class JDvrRecorder implements JDvrMessage {
         Log.d(TAG, "JDvrLibAPI JDvrRecorder.stop");
         final long ts1 = SystemClock.elapsedRealtime();
         if (mRecordingThread.isAlive()) {
-            mRecordingHandler.sendMessage(
-                    mRecordingHandler.obtainMessage(JDvrRecordingStatus.CONTROLLER_STATUS_TO_EXIT, null));
+            mRecordingHandler.postAtFrontOfQueue(() -> mSession.mControllerToExit = true);
         }
         try {
-            mRecordingThread.join(1000);
+            mRecordingThread.join(30*1000);
         } catch (InterruptedException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
         }
-        final long ts2 = SystemClock.elapsedRealtime();
-        final long diff = ts2 - ts1;
+        final long diff = SystemClock.elapsedRealtime() - ts1;
         if (diff >= 1000) {
             Log.w(TAG, "JDvrRecorder.stop took too long time " + diff + "ms");
         } else {
             Log.d(TAG, "JDvrRecorder.stop took " + diff + "ms");
         }
-        return true;
+        return !mRecordingThread.isAlive();
     }
     /**
      * Pause the recording.
@@ -1061,11 +1060,14 @@ public class JDvrRecorder implements JDvrMessage {
             final long ts2 = SystemClock.elapsedRealtime();
             final long diff = ts2 - curTs;
             Log.d(TAG,"processed "+(arr.indexOf(endPosEvent)+1)+" TsRecordEvent, took "+diff+" ms, data len:"+len+" bytes, is_iframe:"+is_iframe+", pts:"+pts);
+            Bundle bundle = new Bundle();
+            bundle.putLong("lastModified",ts2);
+            bundle.putString("listContent", mJDvrFile.getListContent());
             //Log.d(TAG, "total event received: "+mTotalEvtReceived+", written: "+mTotalEvtWritten);
             if (mCounterpartJDvrPlayer != null) {
                 Message msg = new Message();
                 msg.what = JDvrPlayer.JDvrPlaybackStatus.RECORDER_STATUS_FILE_MODIFIED;
-                msg.obj = ts2;
+                msg.obj = bundle;
                 mCounterpartJDvrPlayer.sendMessage(msg);
             }
         }

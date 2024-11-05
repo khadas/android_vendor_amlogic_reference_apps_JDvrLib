@@ -240,6 +240,7 @@ class JDvrSegment {
                 if (mTsStream == null) {
                     if (mMode == 0) {
                         mTsStream = new RandomAccessFile(mTsFile, "rw");
+                        mTsStream.setLength(0);
                     } else {
                         mAsyncFileChannel = AsynchronousFileChannel.open(Paths.get(mTsPath), StandardOpenOption.READ);
                     }
@@ -249,6 +250,9 @@ class JDvrSegment {
                 }
                 if (mIndexStream == null) {
                     mIndexStream = new RandomAccessFile(mIndexFile, ((mMode == 0) ? "rw" : "r"));
+                    if (mMode == 0) {
+                        mIndexStream.setLength(0);
+                    }
                 }
                 if (!mTsFile.exists() || !mIndexFile.exists()) {
                     Log.w(TAG, "Trying to load segment " + mPathPrefix + ", but files don't exist");
@@ -603,10 +607,7 @@ class JDvrSegment {
         if (mLoadLevel < 4) {
             load(4);
         }
-        if (mTimeOffsetIndexArray.size() == 0) {
-            return null;
-        }
-        return mTimeStreamIndexArray.get(0).pids;
+        return (mTimeStreamIndexArray.size() > 0) ? mTimeStreamIndexArray.get(0).pids : null;
     }
     public int error() {
         return mErrorFlag;

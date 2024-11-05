@@ -3,6 +3,7 @@ package com.droidlogic.jdvrlib;
 import static com.amlogic.asplayer.api.AVSyncMode.AMASTER;
 import static com.droidlogic.jdvrlib.JDvrCommon.JDvrStreamType.STREAM_TYPE_OTHER;
 
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
@@ -179,8 +180,11 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mCASReady = true;
             Log.d(TAG,"CAS_STATUS_READY is received");
         } else if (message.what == JDvrPlaybackStatus.RECORDER_STATUS_FILE_MODIFIED) {
-            mLastModified2 = (Long)message.obj;
-            //Log.d(TAG,"RECORDER_STATUS_FILE_MODIFIED is received with timestamp "+mLastModified2);
+            Bundle bundle = (Bundle) message.obj;
+            mLastModified2 = bundle.getLong("lastModified");
+            if (mJDvrFile != null && mSession.mState != JDvrPlaybackSession.INITIAL_STATE) {
+                mJDvrFile.setListContent(bundle.getString("listContent"));
+            }
         }
         return false;
     };
