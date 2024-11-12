@@ -770,8 +770,6 @@ public class JDvrPlayer implements JDvrMessage {
                 mLastTrickModeTimestamp = 0;
                 mLastTrickModeTimeOffset = 0;
             } else if (cond3) { // To PAUSED
-                Log.d(TAG,"calling ASPlayer.stopFast at "+JDvrCommon.getCallerInfo(3));
-                mASPlayer.stopFast();
                 Log.d(TAG,"calling ASPlayer.pauseVideoDecoding at "+JDvrCommon.getCallerInfo(3));
                 mASPlayer.pauseVideoDecoding();
                 mASPlayer.pauseAudioDecoding();
