@@ -731,6 +731,7 @@ bool JDvrRecorder::sendMessage(uint16_t msg, uint64_t param1, uint64_t param2)
         env->SetObjectField(jMessage,gMessageCtx.objField,env->NewStringUTF((char*)param1));
     }
     result = env->CallBooleanMethod(mJavaJDvrRecorder, gJDvrRecorderCtx.sendMessageMID, jMessage);
+    env->DeleteLocalRef(jMessage);
     return (bool)result;
 }
 
@@ -898,6 +899,7 @@ bool JDvrPlayer::sendMessage(uint16_t msg, uint64_t param1, uint64_t param2)
     //    env->SetObjectField(jMessage,gMessageCtx.objField,env->NewStringUTF((char*)param1));
     //}
     result = env->CallBooleanMethod(mJavaJDvrPlayer, gJDvrPlayerCtx.sendMessageMID, jMessage);
+    env->DeleteLocalRef(jMessage);
     return (bool)result;
 }
 
