@@ -213,6 +213,7 @@ public class JDvrRecorder implements JDvrMessage {
     private String mServiceKey;
     private JDvrMessage mCounterpartJDvrPlayer;
     private JDvrCipher mCipher = null;
+    private byte [] mTsBuf = new byte [1880*1024];
 
     // Callbacks
     private final Handler.Callback mRecordingCallback = message -> {
@@ -432,7 +433,6 @@ public class JDvrRecorder implements JDvrMessage {
         if (mSession.mControllerToExit) {
             mRecordingThread.quitSafely();
             JDvrMessageServiceLocator.unregisterService(TAG+","+mJDvrFile.getPathPrefix());
-            mJDvrFile.close();
             mJDvrFile = null;
             mSession.mControllerToExit = false;
         }
@@ -997,7 +997,7 @@ public class JDvrRecorder implements JDvrMessage {
             final int len = (int)mBeginPosEvent.getDataLength();
             if (len>0) {
                 Log.w(TAG,"discard "+len+" bytes data");
-                byte[] buffer = new byte[len];
+                byte[] buffer = (len <= mTsBuf.length) ? mTsBuf : new byte[len];
                 mDvrRecorder.write(buffer,0,len);
             }
             arr.subList(0,1).clear();
@@ -1013,7 +1013,7 @@ public class JDvrRecorder implements JDvrMessage {
         }
         final int idx1 = arr.indexOf(endPosEvent);
         final int len = (int) (endPosEvent.getDataLength() - mBeginPosEvent.getDataLength());
-        byte[] buffer = new byte[len];
+        byte[] buffer = (len <= mTsBuf.length) ? mTsBuf : new byte[len];
         final int sum = (int)mDvrRecorder.write(buffer, 0, len);
         mTotalEvtWritten += (idx1+1);
         if (sum > 0 && !mSession.mFatalIOError) {

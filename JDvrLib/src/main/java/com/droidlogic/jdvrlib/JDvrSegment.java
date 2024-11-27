@@ -493,8 +493,10 @@ class JDvrSegment {
             if (mAsyncFileChannel != null) {
                 mAsyncFileChannel.close();
             }
-            mIndexStream.close();
-            mIndexStream = null;
+            if (mIndexStream != null) {
+                mIndexStream.close();
+                mIndexStream = null;
+            }
         } catch (IOException | NullPointerException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
             e.printStackTrace();

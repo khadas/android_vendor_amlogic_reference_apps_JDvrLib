@@ -4,6 +4,7 @@ import android.util.Pair;
 import android.util.Log;
 import java.util.ArrayList;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 public class JDvrMessageServiceLocator {
     private static ArrayList<Pair<String, JDvrMessage>> services = new ArrayList<>();
@@ -20,7 +21,16 @@ public class JDvrMessageServiceLocator {
             Log.e(TAG,"Given key \""+key+"\" already exists");
             return false;
         }
-        return services.add(new Pair<>(key,service));
+        boolean ret = services.add(new Pair<>(key,service));
+        Log.d(TAG,"List of services: "+services.toString());
+        final boolean cond1 = (services.size() > 3);
+        final boolean cond2 = (services.stream().filter(p -> p.first.contains("JDvrPlayer#")).count() > 1);
+        final boolean cond3 = (services.stream().filter(p -> p.first.contains("JDvrRecorder#")).count() > 2);
+        if (cond1 || cond2 || cond3) {
+            Log.e(TAG,"Abnormal conditions were detected in the services, cond1:"+cond1+", cond2:"+cond2+", cond3:"+cond3);
+            throw new RuntimeException("Abnormal conditions were detected in the services, so execution was terminated.");
+        }
+        return ret;
     }
     public static boolean unregisterService(String key) {
         Log.d(TAG,"unregisterService key:\""+key+"\"");

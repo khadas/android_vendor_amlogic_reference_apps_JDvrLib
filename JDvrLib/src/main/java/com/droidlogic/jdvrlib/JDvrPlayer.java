@@ -149,6 +149,7 @@ public class JDvrPlayer implements JDvrMessage {
     private JDvrCipher mCipher = null;
     private final ArrayList<Integer> mDataInjectRecords = new ArrayList<>();
     private final ArrayList<Long> mPtsRecords = new ArrayList<>();
+    private final byte mTsBuf[] = new byte [188*1000];
 
     // Callbacks
     private final Handler.Callback mPlaybackCallback = message -> {
@@ -657,7 +658,6 @@ public class JDvrPlayer implements JDvrMessage {
             }
             JDvrMessageServiceLocator.unregisterService(mServiceKey);
             mCounterpartJDvrRecorder = null;
-            mJDvrFile.close();
             mJDvrFile = null;
             mSession.mControllerToExit = false;
             mSession.mIsEOS = false;
@@ -1018,11 +1018,10 @@ public class JDvrPlayer implements JDvrMessage {
             return 0;
         }
         if (mPendingInputBuffer == null) {
-            byte[] buffer = new byte [len];
             // Only allow to read new data when there is no pending data.
             final int n;
             try {
-                n = mJDvrFile.read(buffer,0,len,!mSession.mDTVKitPMTAcquired);
+                n = mJDvrFile.read(mTsBuf,0,len,!mSession.mDTVKitPMTAcquired);
             } catch (IOException e) {
                 Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
                 mSession.mFatalIOError = true;
@@ -1036,12 +1035,12 @@ public class JDvrPlayer implements JDvrMessage {
                 ArrayList<Integer> avPids = streams.stream().filter(s -> s.type != STREAM_TYPE_OTHER)
                         .mapToInt(JDvrRecorder.JDvrStreamInfo::getPid).boxed().collect(Collectors.toCollection(ArrayList::new));
                 IntStream.range(0,n/188).filter(i -> {
-                    final int pid = ((buffer[i*188+1]&0x1f)<<8)+(buffer[i*188+2]&0xff);
+                    final int pid = ((mTsBuf[i*188+1]&0x1f)<<8)+(mTsBuf[i*188+2]&0xff);
                     return avPids.contains(pid);
-                }).forEach(i -> { buffer[i*188+1]=(byte)0x1f; buffer[i*188+2]=(byte)0xff; });
+                }).forEach(i -> { mTsBuf[i*188+1]=(byte)0x1f; mTsBuf[i*188+2]=(byte)0xff; });
                 Log.d(TAG,"Nullify "+n+" bytes, "+n/188+" packets");
             }
-            mPendingInputBuffer = new InputBuffer(buffer, 0, n);
+            mPendingInputBuffer = new InputBuffer(mTsBuf, 0, n);
             mBufferSelfEncrypted = false;
         }
         if (mPendingInputBuffer.mBufferSize <= 0) {
