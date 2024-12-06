@@ -1063,6 +1063,8 @@ public class JDvrRecorder implements JDvrMessage {
             Bundle bundle = new Bundle();
             bundle.putLong("lastModified",ts2);
             bundle.putString("listContent", mJDvrFile.getListContent());
+            bundle.putInt("firstSegmentId",mJDvrFile.getFirstSegmentId());
+            bundle.putInt("lastSegmentId",mJDvrFile.getLastSegmentId());
             //Log.d(TAG, "total event received: "+mTotalEvtReceived+", written: "+mTotalEvtWritten);
             if (mCounterpartJDvrPlayer != null) {
                 Message msg = new Message();

@@ -21,7 +21,6 @@ import com.droidlogic.jdvrlib.OnJDvrPlayerEventListener.JDvrPlayerEvent;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Locale;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -146,7 +145,7 @@ public class JDvrPlayer implements JDvrMessage {
     private Message mLastNotifiedCASMsg = null;
     private String mServiceKey;
     private JDvrMessage mCounterpartJDvrRecorder;
-    private long mLastModified2;
+    private Bundle mInfoFromRecorder = new Bundle();
     private JDvrCipher mCipher = null;
     private final ArrayList<Integer> mDataInjectRecords = new ArrayList<>();
     private final ArrayList<Long> mPtsRecords = new ArrayList<>();
@@ -181,10 +180,9 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mCASReady = true;
             Log.d(TAG,"CAS_STATUS_READY is received");
         } else if (message.what == JDvrPlaybackStatus.RECORDER_STATUS_FILE_MODIFIED) {
-            Bundle bundle = (Bundle) message.obj;
-            mLastModified2 = bundle.getLong("lastModified");
+            mInfoFromRecorder = (Bundle) message.obj;
             if (mJDvrFile != null && mSession.mState != JDvrPlaybackSession.INITIAL_STATE) {
-                mJDvrFile.setListContent(bundle.getString("listContent"));
+                mJDvrFile.setListContent(mInfoFromRecorder.getString("listContent"));
             }
         }
         return false;
@@ -234,45 +232,42 @@ public class JDvrPlayer implements JDvrMessage {
             if (mSession.mState == JDvrPlaybackSession.INITIAL_STATE || mJDvrFile == null) {
                 return;
             }
-            final String pathPrefix = mJDvrFile.getPathPrefix();
-            // Segment adding based on actual segment files
-            final int idNew = mJDvrFile.getLastSegmentId()+1;
-            final String pathComing = String.format(Locale.US,"%s-%04d.idx",pathPrefix,idNew);
-            File fileComing = new File(pathComing);
-            if (fileComing.exists()) {
-                mJDvrFile.addSegment();
-            }
-            if (mJDvrFile.isTimeshift()) {
-                // Segment removing based on actual segment files
-                final int idCurr = mJDvrFile.getSegmentIdBeingRead();
-                final int idFirst = mJDvrFile.getFirstSegmentId();
-                final String pathGoing = String.format(Locale.US, "%s-%04d.idx", pathPrefix, idFirst);
-                File fileGoing = new File(pathGoing);
-                if (!fileGoing.exists()) {
-                    mJDvrFile.removeSegment(idFirst);
-                }
-                // Edge condition handling
-                final int startTime = (int)mJDvrFile.getStartTime()/1000;   // in sec
-                final int count = mJDvrFile.getNumberOfSegments();
-                final long limitSize = mJDvrFile.getLimitSize();            // in bytes
-                final int limitDuration = mJDvrFile.getLimitDuration();     // in sec
-                final long currSize = mJDvrFile.size();                     // in bytes
-                final int currDuration = (int)(mJDvrFile.duration()/1000);  // in sec
-                final int rate = (currDuration > 0) ? (int)(currSize/currDuration) : 0; // in bytes/sec
-                final boolean cond1 = JDvrFile.isEffectiveLimitSize(limitSize) || JDvrFile.isEffectiveLimitDuration(limitDuration);
-                final boolean cond2 = (idCurr == idFirst);
-                final boolean cond3 = (limitDuration - currDuration <= 5);
-                final boolean cond4 = (limitSize - currSize <= 5L * rate);
-                final boolean cond5 = (count > 1);
-                if (cond1 && cond2 && (cond3 || cond4) && cond5) {
-                    final int delta = currDuration/(count-1);
-                    final int newTime = (startTime+delta); // in sec
-                    innerSeek(newTime);
+            // Edge condition handling
+            final int idFirst = mJDvrFile.getFirstSegmentId();
+            final int idFirst2 = mInfoFromRecorder.getInt("firstSegmentId",-1);
+            final int idCurr = mJDvrFile.getSegmentIdBeingRead();
+            final int count = mJDvrFile.getNumberOfSegments();
+            final long limitSize = mJDvrFile.getLimitSize();            // in bytes
+            final int limitDuration = mJDvrFile.getLimitDuration();     // in sec
+            final long currSize = mJDvrFile.size();                     // in bytes
+            final int currDuration = (int)(mJDvrFile.duration()/1000);  // in sec
+            final int rate = (currDuration > 0) ? (int)(currSize/currDuration) : 0; // in bytes/sec
+            final boolean cond1 = JDvrFile.isEffectiveLimitSize(limitSize) && (limitSize - currSize <= 5L * rate);
+            final boolean cond2 = JDvrFile.isEffectiveLimitDuration(limitDuration) && (limitDuration - currDuration <= 5);
+            final boolean cond3 = (idFirst2 > idFirst);
+            final boolean cond4 = (idCurr <= idFirst);
+            final boolean cond5 = (count > 1);
+            if ((cond1 || cond2 || cond3) && cond4 && cond5) {
+                Log.d(TAG,"EDGE_LEAVING conditions meet, 1:"+cond1+" 2:"+cond2+" 3:"+cond3+" 4:"+cond4+" 5:"+cond5);
+                final long newTime = mJDvrFile.getStartTime(idFirst+1); // in ms
+                if (newTime != -1) {
+                    int newTimeInSec = (int)newTime/1000+1;
+                    innerSeek(newTimeInSec);
                     Message msg = new Message();
                     msg.what = JDvrPlayerEvent.NOTIFY_EDGE_LEAVING;
-                    msg.arg1 = newTime;
+                    msg.arg1 = newTimeInSec;
                     onJDvrPlayerEvent(msg);
+                } else {
+                    Log.w(TAG,"Fails to get the start time of seg#"+(idFirst+1)+", thereby being unable to seek for EDGE_LEAVING");
                 }
+            }
+            final int idLast = mInfoFromRecorder.getInt("lastSegmentId",-1);
+            final int idNext = mJDvrFile.getLastSegmentId()+1;
+            if (idLast >= idNext) {
+                mJDvrFile.addSegment();
+            }
+            if (mSession.mIsTimeshift && cond3) {
+                mJDvrFile.removeSegment(idFirst);
             }
         }
     };
@@ -1156,7 +1151,7 @@ public class JDvrPlayer implements JDvrMessage {
     private void checkLastModifiedTime() {
         String statPath = mJDvrFile.getPathPrefix()+".stat";
         File statFile = new File(statPath);
-        final long lastModified = Math.max(statFile.lastModified(),mLastModified2);
+        final long lastModified = Math.max(statFile.lastModified(),mInfoFromRecorder.getLong("lastModified"));
         final long curTs = SystemClock.elapsedRealtime();
         mLastModifiedRecords.add(new Pair<>(curTs, lastModified));
         mLastModifiedRecords.removeIf(p -> p.first + 3000 <= curTs);
