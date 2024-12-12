@@ -150,7 +150,8 @@ public class JDvrPlayer implements JDvrMessage {
     private JDvrCipher mCipher = null;
     private final ArrayList<Integer> mDataInjectRecords = new ArrayList<>();
     private final ArrayList<Long> mPtsRecords = new ArrayList<>();
-    private final byte mTsBuf[] = new byte [188*1000];
+    private final int mTsBufInitialSize = 188*1000;
+    private byte mTsBuf[] = new byte [mTsBufInitialSize];
 
     // Callbacks
     private final Handler.Callback mPlaybackCallback = message -> {
@@ -1023,6 +1024,11 @@ public class JDvrPlayer implements JDvrMessage {
         }
         if (mPendingInputBuffer == null) {
             // Only allow to read new data when there is no pending data.
+            if (len > mTsBuf.length) {
+                final int newSize = ((len-1)/mTsBufInitialSize+1)*mTsBufInitialSize;
+                Log.d(TAG,"TS buffer size changes from "+mTsBuf.length+" to "+newSize);
+                mTsBuf = new byte [newSize];
+            }
             final int n;
             try {
                 n = mJDvrFile.read(mTsBuf,0,len,!mSession.mDTVKitPMTAcquired);
