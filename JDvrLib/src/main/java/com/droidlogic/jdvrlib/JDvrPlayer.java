@@ -436,21 +436,21 @@ public class JDvrPlayer implements JDvrMessage {
     public boolean stop() {
         Log.d(TAG,"JDvrLibAPI JDvrPlayer.stop");
         final long ts1 = SystemClock.elapsedRealtime();
-        mPlaybackHandler.sendMessage(
-                mPlaybackHandler.obtainMessage(JDvrPlaybackStatus.CONTROLLER_STATUS_TO_EXIT, null));
+        if (mPlaybackThread.isAlive()) {
+            mPlaybackHandler.postAtFrontOfQueue(() -> mSession.mControllerToExit = true);
+        }
         try {
-            mPlaybackThread.join(1000);
+            mPlaybackThread.join(5*1000);
         } catch (InterruptedException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
         }
-        final long ts2 = SystemClock.elapsedRealtime();
-        final long diff = ts2 - ts1;
+        final long diff = SystemClock.elapsedRealtime() - ts1;
         if (diff >= 1000) {
             Log.w(TAG, "JDvrPlayer.stop took too long time " + diff + "ms");
         } else {
             Log.d(TAG, "JDvrPlayer.stop took " + diff + "ms");
         }
-        return true;
+        return !mPlaybackThread.isAlive();
     }
     /**
      * Pause a playback. It can be resumed later by calling play()

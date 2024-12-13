@@ -726,8 +726,11 @@ AmDvr_Player_stop (
         return JDVRLIB_JNI_ERR;
     }
     JDvrPlayer* p = (JDvrPlayer*)*it;
-    bool ret = p->stop();
-    return ret ? JDVRLIB_JNI_OK : JDVRLIB_JNI_ERR;
+    if (!p->stop()) {
+        ALOGE("%s, JDvrPlayer didn't stop successfully. Abort here",__func__);
+        abort();
+    }
+    return JDVRLIB_JNI_OK;
 }
 
 am_dvr_result
