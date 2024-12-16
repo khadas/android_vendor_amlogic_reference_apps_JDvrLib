@@ -6,6 +6,7 @@ public class JDvrRecorderSettings {
     public int recorderBufferSize;
     public int filterBufferSize;
     public int segmentSize;
+    public int segmentDuration;            // in sec
     // DRM related
     public boolean dvrEncrypting;          // It is true in case:
                                            // 1) the input stream is encrypted/scrambled, or
@@ -16,6 +17,7 @@ public class JDvrRecorderSettings {
         recorderBufferSize = 188 * 32768 * 3;
         filterBufferSize = 188 * 4096;
         segmentSize = 100 * 1024 * 1024;
+        segmentDuration = 60;
         dvrEncrypting = false;
         dvrEncMode = 0;
         dvrBlockSize = 0;

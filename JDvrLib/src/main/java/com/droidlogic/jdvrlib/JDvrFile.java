@@ -596,11 +596,13 @@ public class JDvrFile {
             JDvrSegment lastSegment = null;
             final boolean cond1 = (mSegments.size() == 0);
             boolean cond2 = false;
+            boolean cond3 = false;
             if (!cond1) {
                 lastSegment = getLastSegment();
                 cond2 = (lastSegment.size() + size > JDvrSegment.getMaxSegmentSize());
+                cond3 = (lastSegment.duration() + duration > JDvrSegment.getMaxSegmentDuration() * 1000L);
             }
-            if (cond1 || cond2) {
+            if (cond1 || cond2 || cond3) {
                 if (lastSegment != null) {
                     // write last index
                     final String line = String.format(Locale.US,"{\"time\":%d, \"offset\":%d, \"pts\":%d}\n",

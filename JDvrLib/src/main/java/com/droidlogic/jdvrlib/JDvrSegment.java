@@ -43,6 +43,7 @@ class JDvrSegment {
     private RandomAccessFile mIndexStream = null;
     private long mLastReadOffset = 0L;  // for playback only
     private static int mMaxSegmentSize = 100*1024*1024;
+    private static int mMaxSegmentDuration = 60;
     private long mFirstWriteTimestamp = 0;  // for recording only
     private long mLastWriteTimestamp = 0;   // for recording only
     private long mDuration = 0L;    // in ms
@@ -524,8 +525,14 @@ class JDvrSegment {
     static public void setMaxSegmentSize(int size) {
         mMaxSegmentSize = size;
     }
+    static public void setMaxSegmentDuration(int duration) {
+        mMaxSegmentDuration = duration;
+    }
     static public int getMaxSegmentSize() {
         return mMaxSegmentSize;
+    }
+    static public int getMaxSegmentDuration() {
+        return mMaxSegmentDuration;
     }
     public long duration() {
         if (mMode == 1 && (mLastSegment || mDuration == 0)) {
