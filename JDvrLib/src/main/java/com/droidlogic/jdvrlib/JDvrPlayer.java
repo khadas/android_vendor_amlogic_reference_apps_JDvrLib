@@ -57,6 +57,7 @@ public class JDvrPlayer implements JDvrMessage {
         private boolean mFirstAudioFrameReceived = false;
         private long mTimestampOfLastProgressNotify = 0;
         private long mTimestampOfLastModifiedTimeCheck = 0;
+        private long mTimestampOfDataComing = 0;
         private boolean mRecordingIsUpdatedLately = true;
         private boolean mHasPausedDecoding = false;
         private boolean mVideoDecoderInitReceived = false;
@@ -69,6 +70,7 @@ public class JDvrPlayer implements JDvrMessage {
         private boolean mStartingPhaseSeek1Done = false;
         private boolean mStartingPhaseSeek2Done = false;
         private boolean mIsTimeshift = false;
+        private boolean mReachedEOF = false;
 
         public JDvrPlaybackSession() {
             mSessionNumber = JDvrCommon.generateSessionNumber();
@@ -151,6 +153,7 @@ public class JDvrPlayer implements JDvrMessage {
     private final ArrayList<Long> mPtsRecords = new ArrayList<>();
     private final int mTsBufInitialSize = 188*1000;
     private byte mTsBuf[] = new byte [mTsBufInitialSize];
+    private long mBufferingLogTime = 0;      // in sec
 
     // Callbacks
     private final Handler.Callback mPlaybackCallback = message -> {
@@ -739,6 +742,7 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond9 = !mSession.mRecordingIsUpdatedLately;
         final boolean cond13 = mSession.mFatalIOError;
         final boolean cond14 = !mSession.mIsTimeshift;
+        final boolean cond15 = (curTs - mSession.mTimestampOfDataComing <= 3000) && mSession.mReachedEOF;
         mSession.mIsStarting = false;
         mSession.mControllerToStart = false;
         if (cond1 && cond9 && cond14) { // To STOPPING
@@ -785,7 +789,12 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mTargetSeekPos = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
         }
-        if (!mSession.mHasPausedDecoding) {
+        if (cond15) {
+            if (mBufferingLogTime != curTs/1000) {
+                Log.w(TAG, "Delay data injection. Buffering ...");
+                mBufferingLogTime = curTs/1000;
+            }
+        } else if (!mSession.mHasPausedDecoding) {
             injectData(mReadLen);
         }
         if (mSession.mTimestampOfLastProgressNotify == 0
@@ -1033,6 +1042,7 @@ public class JDvrPlayer implements JDvrMessage {
                 mSession.mFatalIOError = true;
                 return 0;
             }
+            mSession.mReachedEOF = (n == -1);
             if (n == 0 || n == -1) {
                 return n;
             }
@@ -1159,6 +1169,11 @@ public class JDvrPlayer implements JDvrMessage {
         if (mLastModifiedRecords.size() <= 5) {
             return;
         }
-        mSession.mRecordingIsUpdatedLately = !mLastModifiedRecords.stream().allMatch(p -> p.second == lastModified);
+        final boolean isUpdatedLately = !mLastModifiedRecords.stream().allMatch(p -> p.second == lastModified);
+        if (isUpdatedLately != mSession.mRecordingIsUpdatedLately) {
+            mSession.mTimestampOfDataComing = (isUpdatedLately ? curTs : 0);
+            Log.w(TAG,"Data reception "+(isUpdatedLately ? "resumed" : "stopped"));
+        }
+        mSession.mRecordingIsUpdatedLately = isUpdatedLately;
     }
 }
