@@ -743,6 +743,7 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond13 = mSession.mFatalIOError;
         final boolean cond14 = !mSession.mIsTimeshift;
         final boolean cond15 = (curTs - mSession.mTimestampOfDataComing <= 3000) && mSession.mReachedEOF;
+        final boolean cond16 = (mEndTime != 0 && cond4 && mSession.mRecordingIsUpdatedLately && mEndTime-mSession.mTargetSeekPos*1000 < 2000);
         mSession.mIsStarting = false;
         mSession.mControllerToStart = false;
         if (cond1 && cond9 && cond14) { // To STOPPING
@@ -780,7 +781,12 @@ public class JDvrPlayer implements JDvrMessage {
             }
             speedTransition();
         }
-        if (cond4) { // To seek
+        if (cond16) {
+            if (mBufferingLogTime != curTs/1000) {
+                Log.w(TAG, "Delay seek. Buffering ...");
+                mBufferingLogTime = curTs/1000;
+            }
+        } else if (cond4) { // To seek
             Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
             mASPlayer.flush();
