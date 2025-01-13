@@ -724,7 +724,10 @@ public class JDvrFile {
             return false;
         }
         final JDvrSegment.JDvrSegmentTimeOffsetIndex index = segment.getOffsetOf(timeOffset, iframe_only);
-        if (index.offset < 0) {
+        if (index == null) {
+            Log.w(TAG,"seek: cannot get valid index from timeOffset:"+timeOffset+", iframe_only:"+iframe_only);
+            return false;
+        } else if (index.offset < 0) {
             Log.w(TAG,"seek: offset "+index.offset+" is invalid");
             return false;
         }
