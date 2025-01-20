@@ -1136,6 +1136,9 @@ public class JDvrPlayer implements JDvrMessage {
         progress.startTime = mJDvrFile.getStartTime();
         progress.endTime = mEndTime = progress.startTime + progress.duration;
         progress.currTime = mPlayingTime = playingTime;
+        if (progress.state == JDvrPlaybackSession.SKIPPING_PLAYING_STATE && mLastTrickModeTimeOffset == 0) {
+            progress.currTime = 0;
+        }
         progress.numberOfSegments = mJDvrFile.getNumberOfSegments();
         progress.firstSegmentId = mJDvrFile.getFirstSegmentId();
         progress.lastSegmentId = mJDvrFile.getLastSegmentId();

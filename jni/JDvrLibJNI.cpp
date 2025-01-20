@@ -599,6 +599,11 @@ AmDvr_Recorder_stop (
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
         return JDVRLIB_JNI_ERR;
     }
+    if (env->ExceptionCheck()) {
+        ALOGE("An unhandled exception is detected at %s:%d",__func__,__LINE__);
+        print_and_clear_exception(env);
+        abort();
+    }
     auto it = find(vecDvrRecorders.begin(),vecDvrRecorders.end(),handle);
     if (it == vecDvrRecorders.end()) {
         ALOGE("%s, given handle %p is invalid",__func__,handle);
@@ -606,6 +611,10 @@ AmDvr_Recorder_stop (
     }
     JDvrRecorder* p = (JDvrRecorder*)*it;
     if (!p->stop()) {
+        if (env->ExceptionCheck()) {
+            ALOGE("An exception is detected at %s:%d",__func__,__LINE__);
+            print_and_clear_exception(env);
+        }
         ALOGE("%s, JDvrRecorder didn't stop successfully. Abort here",__func__);
         abort();
     }
