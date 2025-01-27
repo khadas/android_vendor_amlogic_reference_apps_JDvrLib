@@ -683,7 +683,7 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond11 = (mSession.mEncryptionMode == 3);
         final boolean cond12 = (mSession.mEncryptionMode == 0);
         final boolean cond13 = mSession.mControllerToPause;
-        if (cond4 && ((cond9 && (!mIsAudioOnly || cond1)) || (cond10 && cond7 && (cond8 || cond11 || cond12)))) {
+        if (cond4 && (cond9 || (cond10 && cond7 && (cond8 || cond11 || cond12)))) {
             Log.d(TAG, "calling ASPlayer.flushDvr at " + JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
             if (cond9) {
@@ -717,7 +717,7 @@ public class JDvrPlayer implements JDvrMessage {
             mSession.mIsStopping = true;
         }
         int n = 0;
-        if ((!mIsAudioOnly && (cond10 || cond2)) || (mIsAudioOnly && cond1)) {
+        if (cond10 || (!mIsAudioOnly && cond2 || mIsAudioOnly && cond1)) {
             if (!cond6 || cond11 || !cond7 || cond8) {
                 n = injectData(mReadLen);
                 if (n == -1 && cond10 && cond4) {
