@@ -18,9 +18,10 @@ public:
     /** detach the current thread from the JavaVM */
     static void detachJNIEnv();
 
-    static JNIEnv* getOrAttachJNIEnvironment();
-
     static bool initJDvrLibJNI(JNIEnv *jniEnv);
+
+    static JNIEnv* getOrAttachJNIEnv(bool *attach);
+    static void detachJNIEnv(bool detach);
 
     static jclass findClass(const char *name);
 

@@ -337,32 +337,29 @@ bool Loader::initJDvrLibJNI(JNIEnv *jniEnv) {
     return true;
 }
 
-JNIEnv *Loader::getOrAttachJNIEnvironment() {
-    JNIEnv *env = getJNIEnv();
-    if (!env) {
-        if (mJavaVM == nullptr) {
-            ALOGE("%s, java vm is null",__func__);
+JNIEnv* Loader::getOrAttachJNIEnv(bool *attach) {
+    assert(mJavaVM != nullptr);
+    *attach = false;
+    JNIEnv* env = nullptr;
+    mJavaVM->GetEnv((void**) &env, JNI_VERSION_1_4);
+    if (env == nullptr) {
+        JavaVMAttachArgs args = { JNI_VERSION_1_4, NULL, NULL };
+        int result = mJavaVM->AttachCurrentThread(&env, (void*) &args);
+        if (result != JNI_OK) {
+            ALOGE("%d thread attach failed: %#x", gettid(), result);
             return nullptr;
         }
-
-        ALOGD("Attach current thread to jvm");
-        int result = mJavaVM->AttachCurrentThread(&env, nullptr);
-        if (result != JNI_OK) {
-            ALOGE("thread attach failed");
-        }
-        struct VmDetacher {
-            VmDetacher(JavaVM *vm) : mVm(vm) {}
-            ~VmDetacher() {
-                ALOGD("detach current thread to jvm");
-                mVm->DetachCurrentThread();
-            }
-
-            private:
-            JavaVM *const mVm;
-        };
-        static thread_local VmDetacher detacher(mJavaVM);
+        *attach = true;
     }
     return env;
+}
+
+void Loader::detachJNIEnv(bool detach) {
+    assert(mJavaVM != nullptr);
+    if (detach) {
+        ALOGV("%d detachJNIEnv", gettid());
+        mJavaVM->DetachCurrentThread();
+    }
 }
 
 // JDvrFile
@@ -370,9 +367,11 @@ JDvrFile::JDvrFile(jstring path_prefix, jboolean trunc)
     : mJavaJDvrFile(NULL)
 {
     ALOGD("%s",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     if (env == nullptr) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
+        Loader::detachJNIEnv(attachedJni);
         return;
     }
     const char* str = env->GetStringUTFChars(path_prefix,0);
@@ -386,15 +385,18 @@ JDvrFile::JDvrFile(jstring path_prefix, jboolean trunc)
         mJavaJDvrFile = MakeGlobalRefOrDie(env, file);
         env->DeleteLocalRef(file);
     }
+    Loader::detachJNIEnv(attachedJni);
 }
 
 JDvrFile::JDvrFile(jstring path_prefix, jlong limit_size, jint limit_seconds,jboolean trunc)
     : mJavaJDvrFile(NULL)
 {
     ALOGD("%s",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     if (env == nullptr) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
+        Loader::detachJNIEnv(attachedJni);
         return;
     }
     const char* str = env->GetStringUTFChars(path_prefix,0);
@@ -408,15 +410,18 @@ JDvrFile::JDvrFile(jstring path_prefix, jlong limit_size, jint limit_seconds,jbo
         mJavaJDvrFile = MakeGlobalRefOrDie(env, file);
         env->DeleteLocalRef(file);
     }
+    Loader::detachJNIEnv(attachedJni);
 }
 
 JDvrFile::JDvrFile(jstring path_prefix)
     : mJavaJDvrFile(NULL)
 {
     ALOGD("%s",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     if (env == nullptr) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
+        Loader::detachJNIEnv(attachedJni);
         return;
     }
     const char* str = env->GetStringUTFChars(path_prefix,0);
@@ -429,21 +434,26 @@ JDvrFile::JDvrFile(jstring path_prefix)
         mJavaJDvrFile = MakeGlobalRefOrDie(env, file);
         env->DeleteLocalRef(file);
     }
+    Loader::detachJNIEnv(attachedJni);
 }
 
 JDvrFile::~JDvrFile() {
     ALOGD("%s mJavaJDvrFile:%p",__PRETTY_FUNCTION__,mJavaJDvrFile);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     if (mJavaJDvrFile != NULL) {
         env->DeleteGlobalRef(mJavaJDvrFile);
         mJavaJDvrFile = NULL;
     }
+    Loader::detachJNIEnv(attachedJni);
 }
 
 bool JDvrFile::isTimeshift() {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrFile, gJDvrFileCtx.isTimeshiftMID);
     //ALOGD("%s, returns %d",__func__,(int)result);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
@@ -452,20 +462,25 @@ long JDvrFile::duration()
     if (mJavaJDvrFile == NULL) {
         return 0L;
     }
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jlong result = env->CallLongMethod(mJavaJDvrFile, gJDvrFileCtx.durationMID);
     //ALOGD("%s, returns %d",__func__,(long)result);
+    Loader::detachJNIEnv(attachedJni);
     return (long)result;
 }
 
 long JDvrFile::duration2(jstring path_prefix)
 {
-    JNIEnv* env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     if (env == nullptr) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
+        Loader::detachJNIEnv(attachedJni);
         return false;
     }
     jlong result = env->CallStaticLongMethod(gJDvrFileCls,gJDvrFileCtx.duration2MID,path_prefix);
+    Loader::detachJNIEnv(attachedJni);
     return (long)result;
 }
 
@@ -474,142 +489,178 @@ int64_t JDvrFile::size()
     if (mJavaJDvrFile == NULL) {
         return 0L;
     }
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jlong result = env->CallLongMethod(mJavaJDvrFile, gJDvrFileCtx.sizeMID);
     //ALOGD("%s, returns %lld",__func__,result);
+    Loader::detachJNIEnv(attachedJni);
     return (int64_t)result;
 }
 
 int64_t JDvrFile::size2(jstring path_prefix)
 {
-    JNIEnv* env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     if (env == nullptr) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
+        Loader::detachJNIEnv(attachedJni);
         return false;
     }
     jlong result = env->CallStaticLongMethod(gJDvrFileCls,gJDvrFileCtx.size2MID,path_prefix);
+    Loader::detachJNIEnv(attachedJni);
     return (int64_t)result;
 }
 
 long JDvrFile::getPlayingTime()
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jlong result = env->CallLongMethod(mJavaJDvrFile, gJDvrFileCtx.getPlayingTimeMID);
     //ALOGD("%s, returns %d",__func__,(long)result);
+    Loader::detachJNIEnv(attachedJni);
     return (long)result;
 }
 
 long JDvrFile::getStartTime()
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jlong result = env->CallLongMethod(mJavaJDvrFile, gJDvrFileCtx.getStartTimeMID);
     //ALOGD("%s, returns %d",__func__,(long)result);
+    Loader::detachJNIEnv(attachedJni);
     return (long)result;
 }
 
 int JDvrFile::getSegmentIdBeingRead()
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jint result = env->CallIntMethod(mJavaJDvrFile, gJDvrFileCtx.getSegmentIdBeingReadMID);
     //ALOGD("%s, returns %d",__func__,(long)result);
+    Loader::detachJNIEnv(attachedJni);
     return (int)result;
 }
 
 int JDvrFile::getFirstSegmentId()
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jint result = env->CallIntMethod(mJavaJDvrFile, gJDvrFileCtx.getFirstSegmentIdMID);
     //ALOGD("%s, returns %d",__func__,(long)result);
+    Loader::detachJNIEnv(attachedJni);
     return (int)result;
 }
 
 int JDvrFile::getLastSegmentId()
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jint result = env->CallIntMethod(mJavaJDvrFile, gJDvrFileCtx.getLastSegmentIdMID);
     //ALOGD("%s, returns %d",__func__,(long)result);
+    Loader::detachJNIEnv(attachedJni);
     return (int)result;
 }
 
 int JDvrFile::getNumberOfSegments()
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jint result = env->CallIntMethod(mJavaJDvrFile, gJDvrFileCtx.getNumberOfSegmentsMID);
     //ALOGD("%s, returns %d",__func__,(long)result);
+    Loader::detachJNIEnv(attachedJni);
     return (int)result;
 }
 
 int JDvrFile::getVideoPID() {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jint result = env->CallIntMethod(mJavaJDvrFile, gJDvrFileCtx.getVideoPIDMID);
     //ALOGD("%s, returns %d",__func__,(int)result);
+    Loader::detachJNIEnv(attachedJni);
     return (int)result;
 }
 
 int JDvrFile::getVideoFormat() {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jint result = env->CallIntMethod(mJavaJDvrFile, gJDvrFileCtx.getVideoFormatMID);
     //ALOGD("%s, returns %d",__func__,(int)result);
+    Loader::detachJNIEnv(attachedJni);
     return (int)result;
 }
 
 int JDvrFile::getVideoMIMEType(char* buf, int buf_len) {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jstring result = (jstring)env->CallObjectMethod(mJavaJDvrFile, gJDvrFileCtx.getVideoMIMETypeMID);
     const char* str = env->GetStringUTFChars(result,0);
     //ALOGD("%s, returns %s",__func__,str);
     strncpy(buf,str,buf_len);
     env->ReleaseStringUTFChars(result,str);
     env->DeleteLocalRef(result);
+    Loader::detachJNIEnv(attachedJni);
     return (buf_len>0) ? JNI_OK : JNI_ERR;
 }
 
 int JDvrFile::getAudioPID() {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jint result = env->CallIntMethod(mJavaJDvrFile, gJDvrFileCtx.getAudioPIDMID);
     //ALOGD("%s, returns %d",__func__,(int)result);
+    Loader::detachJNIEnv(attachedJni);
     return (int)result;
 }
 
 int JDvrFile::getAudioFormat() {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jint result = env->CallIntMethod(mJavaJDvrFile, gJDvrFileCtx.getAudioFormatMID);
     //ALOGD("%s, returns %d",__func__,(int)result);
+    Loader::detachJNIEnv(attachedJni);
     return (int)result;
 }
 
 int JDvrFile::getAudioMIMEType(char* buf, int buf_len) {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jstring result = (jstring)env->CallObjectMethod(mJavaJDvrFile, gJDvrFileCtx.getAudioMIMETypeMID);
     const char* str = env->GetStringUTFChars(result,0);
     //ALOGD("%s, returns %s",__func__,str);
     strncpy(buf,str,buf_len);
     env->ReleaseStringUTFChars(result,str);
     env->DeleteLocalRef(result);
+    Loader::detachJNIEnv(attachedJni);
     return (buf_len>0) ? JNI_OK : JNI_ERR;
 }
 
 bool JDvrFile::isEncrypted() {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrFile, gJDvrFileCtx.isEncryptedMID);
     //ALOGD("%s, returns %d",__func__,(int)result);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 void JDvrFile::close()
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     env->CallVoidMethod(mJavaJDvrFile,gJDvrFileCtx.closeMID);
+    Loader::detachJNIEnv(attachedJni);
 }
 
 bool JDvrFile::remove(jstring path_prefix)
 {
-    JNIEnv* env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     if (env == nullptr) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
+        Loader::detachJNIEnv(attachedJni);
         return false;
     }
     jboolean result = env->CallStaticBooleanMethod(gJDvrFileCls,gJDvrFileCtx.removeMID,path_prefix);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
@@ -619,13 +670,16 @@ JDvrRecorder::JDvrRecorder(jobject tuner, jobject file,
         bool encrypting, int enc_mode, int block_size, on_recorder_event_callback callback)
 : mJavaJDvrRecorder(NULL), mSettings(NULL), mCallback(NULL)
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     if (env == NULL) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
+        Loader::detachJNIEnv(attachedJni);
         return;
     }
     if (callback == NULL) {
         ALOGE("Given callback is NULL");
+        Loader::detachJNIEnv(attachedJni);
         return;
     }
     ALOGD("%s, tuner:%p, file:%p, recorder_buffer_size:%d, filter_buffer_size:%d, "
@@ -636,6 +690,7 @@ JDvrRecorder::JDvrRecorder(jobject tuner, jobject file,
     jobject settings = env->NewObject(gJDvrRecorderSettingsCls, gJDvrRecorderSettingsCtx.constructorMID);
     if (settings == NULL) {
         ALOGE("Failed to create JDvrRecorderSettings jobject");
+        Loader::detachJNIEnv(attachedJni);
         return;
     }
     if (recorder_buffer_size > 0) {
@@ -660,18 +715,22 @@ JDvrRecorder::JDvrRecorder(jobject tuner, jobject file,
             tuner, file, mSettings, NULL, NULL);
     if (recorder == NULL) {
         ALOGE("Failed to create JDvrRecorder jobject");
+        Loader::detachJNIEnv(attachedJni);
         return;
     }
     mJavaJDvrRecorder = MakeGlobalRefOrDie(env, recorder);
     env->DeleteLocalRef(recorder);
+    Loader::detachJNIEnv(attachedJni);
 }
 
 JDvrRecorder::~JDvrRecorder() {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     env->DeleteGlobalRef(mJavaJDvrRecorder);
     mJavaJDvrRecorder = NULL;
     env->DeleteGlobalRef(mSettings);
     mSettings = NULL;
+    Loader::detachJNIEnv(attachedJni);
 }
 
 void JDvrRecorder::callback(am_dvr_recorder_event event,void* event_data)
@@ -681,47 +740,58 @@ void JDvrRecorder::callback(am_dvr_recorder_event event,void* event_data)
 
 bool JDvrRecorder::addStream(int pid, int type, int format)
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrRecorder, gJDvrRecorderCtx.addStreamMID,
             pid, (int)type, format);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 bool JDvrRecorder::removeStream(int pid)
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrRecorder, gJDvrRecorderCtx.removeStreamMID, pid);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 bool JDvrRecorder::start()
 {
     ALOGD("%s, enter",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrRecorder, gJDvrRecorderCtx.startMID);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 bool JDvrRecorder::pause()
 {
     ALOGD("%s, enter",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrRecorder, gJDvrRecorderCtx.pauseMID);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 bool JDvrRecorder::stop()
 {
     ALOGD("%s, enter",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrRecorder, gJDvrRecorderCtx.stopMID);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 bool JDvrRecorder::sendMessage(uint16_t msg, uint64_t param1, uint64_t param2)
 {
     ALOGD("%s, enter",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jobject jMessage = env->NewObject(gMessageCls,gMessageCtx.constructorMID);
     env->SetIntField(jMessage,gMessageCtx.whatField,(jint)msg);
     jboolean result = JNI_FALSE;
@@ -732,6 +802,7 @@ bool JDvrRecorder::sendMessage(uint16_t msg, uint64_t param1, uint64_t param2)
     }
     result = env->CallBooleanMethod(mJavaJDvrRecorder, gJDvrRecorderCtx.sendMessageMID, jMessage);
     env->DeleteLocalRef(jMessage);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
@@ -816,13 +887,16 @@ static jint native_notifyJDvrPlayerEvent(JNIEnv *env, jobject jListener,
 
 JDvrPlayer::JDvrPlayer(jobject asplayer, jobject file, jobject settings, on_player_event_callback callback)
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     if (env == nullptr) {
         ALOGE("Failed to get JNIEnv* at %s:%d",__func__,__LINE__);
+        Loader::detachJNIEnv(attachedJni);
         return;
     }
     if (callback == nullptr) {
         ALOGE("Given callback is NULL");
+        Loader::detachJNIEnv(attachedJni);
         return;
     }
     mCallback = callback;
@@ -835,12 +909,15 @@ JDvrPlayer::JDvrPlayer(jobject asplayer, jobject file, jobject settings, on_play
         ALOGD("Keep Java JDvrPlayer:%p in JNI",mJavaJDvrPlayer);
         env->DeleteLocalRef(player);
     }
+    Loader::detachJNIEnv(attachedJni);
 }
 
 JDvrPlayer::~JDvrPlayer() {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     env->DeleteGlobalRef(mJavaJDvrPlayer);
     mJavaJDvrPlayer = NULL;
+    Loader::detachJNIEnv(attachedJni);
 }
 
 void JDvrPlayer::callback(am_dvr_player_event event,void* event_data)
@@ -851,45 +928,56 @@ void JDvrPlayer::callback(am_dvr_player_event event,void* event_data)
 bool JDvrPlayer::play()
 {
     ALOGD("%s, enter",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrPlayer, gJDvrPlayerCtx.playMID);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 bool JDvrPlayer::pause()
 {
     ALOGD("%s, enter",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrPlayer, gJDvrPlayerCtx.pauseMID);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 bool JDvrPlayer::stop()
 {
     ALOGD("%s, enter",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrPlayer, gJDvrPlayerCtx.stopMID);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 bool JDvrPlayer::seek(int seconds)
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrPlayer, gJDvrPlayerCtx.seekMID, seconds);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 bool JDvrPlayer::setSpeed(double speed)
 {
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jboolean result = env->CallBooleanMethod(mJavaJDvrPlayer, gJDvrPlayerCtx.setSpeedMID, speed);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
 bool JDvrPlayer::sendMessage(uint16_t msg, uint64_t param1, uint64_t param2)
 {
     ALOGD("%s, enter",__PRETTY_FUNCTION__);
-    JNIEnv *env = Loader::getOrAttachJNIEnvironment();
+    bool attachedJni = false;
+    JNIEnv *env = Loader::getOrAttachJNIEnv(&attachedJni);
     jobject jMessage = env->NewObject(gMessageCls,gMessageCtx.constructorMID);
     env->SetIntField(jMessage,gMessageCtx.whatField,(jint)msg);
     jboolean result = JNI_FALSE;
@@ -900,6 +988,7 @@ bool JDvrPlayer::sendMessage(uint16_t msg, uint64_t param1, uint64_t param2)
     //}
     result = env->CallBooleanMethod(mJavaJDvrPlayer, gJDvrPlayerCtx.sendMessageMID, jMessage);
     env->DeleteLocalRef(jMessage);
+    Loader::detachJNIEnv(attachedJni);
     return (bool)result;
 }
 
