@@ -62,7 +62,7 @@ public class JDvrFile {
     private boolean mPidHasChanged = false;
     private final Comparator<JDvrSegment> mStartTimeCmp = Comparator.comparingLong(JDvrSegment::getStartTime);
     private int mSegmentIdBeingRead = 0;
-    private int mLastLoadedSegmentId = -1;
+    private int mLastFixedSegmentId = -1;
     private String mCurrCASMetaData = "";
     private String mPrevCASMetaData = "";
     private String mFixedListContent = "";
@@ -206,7 +206,7 @@ public class JDvrFile {
                     segment.setDuration(duration);
                     mSegments.add(segment);
                     mFixedDuration += duration;
-                    mLastLoadedSegmentId = segment.id();
+                    mLastFixedSegmentId = segment.id();
                 }
             } catch (IOException | NumberFormatException e) {
                 Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
@@ -288,6 +288,7 @@ public class JDvrFile {
             mFixedDuration += lastSegment.duration();
             mFixedSize += lastSegment.size();
             mFixedListContent += lastSegment.toString();
+            mLastFixedSegmentId = lastSegment.id();
             segment.setStartTime(lastSegment.getStartTime()+lastSegment.duration());
         }
         mSegments.add(segment);
@@ -451,8 +452,11 @@ public class JDvrFile {
      */
     public long duration()
     {
-        final int len = mSegments.size();
-        return (len > 0) ? mFixedDuration + mSegments.get(len-1).duration() : 0L;
+        if (mSegments.size() == 0) {
+            return 0;
+        }
+        final JDvrSegment last = mSegments.get(mSegments.size()-1);
+        return (last.id() > mLastFixedSegmentId) ? mFixedDuration+last.duration() : mFixedDuration;
     }
     public static long duration2(String pathPrefix) {
         final String statPath = pathPrefix + ".stat";
