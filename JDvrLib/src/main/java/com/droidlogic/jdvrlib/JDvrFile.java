@@ -196,6 +196,7 @@ public class JDvrFile {
         if (checkListContent(listContent)) {
             BufferedReader reader = new BufferedReader(new StringReader(listContent));
             try {
+                JDvrSegment lastSeg = null;
                 for (String line = reader.readLine(); line != null; line = reader.readLine()) {
                     String[] tokens = line.split(",");
                     final int segment_id = Integer.parseInt(tokens[0]);
@@ -205,8 +206,11 @@ public class JDvrFile {
                     segment.setStartTime(start_time);
                     segment.setDuration(duration);
                     mSegments.add(segment);
-                    mFixedDuration += duration;
-                    mLastFixedSegmentId = segment.id();
+                    if (lastSeg != null) {
+                        mFixedDuration += lastSeg.duration();
+                        mLastFixedSegmentId = lastSeg.id();
+                    }
+                    lastSeg = segment;
                 }
             } catch (IOException | NumberFormatException e) {
                 Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
