@@ -206,11 +206,15 @@ public class JDvrFile {
                     segment.setStartTime(start_time);
                     segment.setDuration(duration);
                     mSegments.add(segment);
+                    Log.i(TAG,"add seg#"+segment.id()+" in load() for "+(mType<2?"recording":"playback")+"(type:"+mType+") with initial startTime:"+segment.getStartTime()+", duration:"+segment.duration());
                     if (lastSeg != null) {
                         mFixedDuration += lastSeg.duration();
                         mLastFixedSegmentId = lastSeg.id();
                     }
                     lastSeg = segment;
+                }
+                if (lastSeg != null) {
+                    lastSeg.setLastSegment(true);
                 }
             } catch (IOException | NumberFormatException e) {
                 Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
@@ -296,7 +300,7 @@ public class JDvrFile {
             segment.setStartTime(lastSegment.getStartTime()+lastSegment.duration());
         }
         mSegments.add(segment);
-        Log.i(TAG,"addSegment #"+segment.id()+" with initial startTime:"+segment.getStartTime());
+        Log.i(TAG,"add seg#"+segment.id()+" in addSegment() for "+(mType<2?"recording":"playback")+"(type:"+mType+") with initial startTime:"+segment.getStartTime()+", duration:"+segment.duration());
         return newID;
     }
     /**
