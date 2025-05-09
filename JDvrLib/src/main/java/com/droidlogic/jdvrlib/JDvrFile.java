@@ -749,6 +749,7 @@ public class JDvrFile {
         mSegmentIdBeingRead = segment.id();
         Log.i(TAG,"JDvrFile.seek("+ms+","+iframe_only+"), revised ms:"+ms2+", seg#"+i+" + "+timeOffset+"ms)");
         mOngoingSeekArray.add(ms2);
+        mOngoingIndexArray.clear();
         return true;
     }
     public JDvrSegment getFirstSegment() {
