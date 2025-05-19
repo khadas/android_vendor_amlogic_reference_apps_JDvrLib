@@ -794,6 +794,10 @@ public class JDvrPlayer implements JDvrMessage {
             mPendingInputBuffer = null;
             mSession.mTargetSeekPos = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
+            if (mIsAudioOnly) {
+                // For audio only, ASPlayer.flush call is async. Wait for a moment until flush completes.
+                try { Thread.sleep(100); } catch (InterruptedException ignored) { }
+            }
         }
         if (cond15) {
             if (mBufferingLogTime != curTs/1000) {
