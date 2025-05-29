@@ -379,11 +379,14 @@ public class JDvrRecorder implements JDvrMessage {
                 Log.i(TAG,"State transition: START => INITIAL");
             }
         } else if (mSession.mState == JDvrRecordingSession.INITIAL_STATE) {
-            final boolean cond1 = (mFilters.size()>0);
-            final boolean cond2 = mSession.mIsStarting;
-            if (cond1 && cond2) {
+            final boolean cond1 = mSession.mIsStarting;
+            final boolean cond2 = mSession.mFatalIOError;
+            if (cond1) {
                 mSession.mState = JDvrRecordingSession.STARTING_STATE;
                 Log.i(TAG,"State transition: INITIAL => STARTING");
+            } else if (cond2) {
+                mSession.mState = JDvrRecordingSession.STOPPING_STATE;
+                Log.i(TAG, "State transition: INITIAL => STOPPING");
             }
         } else if (mSession.mState == JDvrRecordingSession.STARTING_STATE) {
             final boolean cond1 = (mSession.mStreamOn == Boolean.TRUE);
@@ -476,10 +479,7 @@ public class JDvrRecorder implements JDvrMessage {
         mDvrRecorder.configure(mSettings.getDvrSettings());
     }
     private void handlingInitialState() {
-        if (mSession.mPidChanged) {
-            handlingPidChanges();
-        }
-        if (mSession.mControllerToStart) {
+        if (mSession.mControllerToStart && !mSession.mIsStarting) {
             Log.d(TAG,"calling DvrRecorder.start() at "+JDvrCommon.getCallerInfo(3));
             int result = mDvrRecorder.start();
             if (result == Tuner.RESULT_SUCCESS) {
@@ -487,6 +487,12 @@ public class JDvrRecorder implements JDvrMessage {
                 mSession.mHaveStopped = false;
             } else {
                 Log.e(TAG, "DvrRecorder.start() fails. return value: "+result);
+                Message msg = new Message();
+                msg.what = JDvrRecorderEvent.NOTIFY_IO_ERROR;
+                msg.arg1 = 2;   // which means DvrRecorder.start() failure
+                onJDvrRecorderEvent(msg);
+                mSession.mFatalIOError = true;
+                mSession.mControllerToStart = false;
             }
         }
         if (mSession.mControllerToExit) {
@@ -498,17 +504,8 @@ public class JDvrRecorder implements JDvrMessage {
     }
     private void handlingStartingState() {
         final long curTs = SystemClock.elapsedRealtime();
-        if (mSession.mControllerToStart) {
-            mFilters.forEach((pid,filter) -> {
-                Log.d(TAG,"calling Filter.start() for pid "+pid+" at "+JDvrCommon.getCallerInfo(3));
-                int result = filter.start();
-                if (result != Tuner.RESULT_SUCCESS) {
-                    Log.e(TAG, "Filter.start() on PID " + pid + " fails. return value: "+result);
-                }
-                mSession.mStreams.stream().filter(s -> (s.pid == pid))
-                        .findFirst().ifPresent(stream -> stream.flags |= JDvrStreamInfo.FILTER_IS_RUNNING);
-            });
-            mSession.mControllerToStart = false;
+        if (mSession.mPidChanged) {
+            handlingPidChanges();
         }
         try {
             processComingRecorderData();
@@ -523,6 +520,7 @@ public class JDvrRecorder implements JDvrMessage {
         mSession.mFilesReady = (mJDvrFile.duration()>0);
         if (mSession.mFilesReady) {
             mJDvrFile.dumpSegments();
+            mSession.mControllerToStart = false;
         }
     }
     private void handlingStartedState() {
@@ -563,10 +561,13 @@ public class JDvrRecorder implements JDvrMessage {
     }
     private void handlingStoppingState() {
         if (mSession.mControllerToExit || mSession.mFatalIOError) {
-            Log.d(TAG,"calling DvrRecorder.stop() at "+JDvrCommon.getCallerInfo(3));
-            int result = mDvrRecorder.stop();
-            if (result != Tuner.RESULT_SUCCESS) {
-                Log.e(TAG, "DvrRecorder.stop() fails. return value: " + result);
+            if (mSession.mIsStarting) {
+                Log.d(TAG, "calling DvrRecorder.stop() at " + JDvrCommon.getCallerInfo(3));
+                int result = mDvrRecorder.stop();
+                if (result != Tuner.RESULT_SUCCESS) {
+                    Log.e(TAG, "DvrRecorder.stop() fails. return value: " + result);
+                }
+                mSession.mIsStarting = false;
             }
             for (Map.Entry<Integer, Filter> entry : mFilters.entrySet()) {
                 entry.getValue().close();
@@ -580,6 +581,7 @@ public class JDvrRecorder implements JDvrMessage {
                 e.printStackTrace();
             }
             mSession.mHaveStopped = true;
+            mSession.mFatalIOError = false;
             // Here it resets the timestamp in order to speed up STREAM_OFF
             mSession.mTimestampOfLastDataReception = 0;
             mSession.mStreamOn = null;
@@ -627,6 +629,7 @@ public class JDvrRecorder implements JDvrMessage {
             if (!mSession.mHaveSentIOErrorNotify) {
                 Message msg = new Message();
                 msg.what = JDvrRecorderEvent.NOTIFY_IO_ERROR;
+                msg.arg1 = 1;
                 onJDvrRecorderEvent(msg);
                 mSession.mHaveSentIOErrorNotify = true;
             }

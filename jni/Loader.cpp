@@ -834,6 +834,8 @@ static jint native_notifyJDvrRecorderEvent(JNIEnv *env, jobject jListener,
         pEvt->lastSegmentId = env->GetIntField(obj,gRecordingProgressCtx.lastSegmentIdField);
         pEvt->size = env->GetLongField(obj,gRecordingProgressCtx.sizeField);
         ((JDvrRecorder*)(*it))->callback((am_dvr_recorder_event)what,pEvt);
+    } else if (what == AM_DVR_RECORDER_EVENT_IO_ERROR) {
+        ((JDvrRecorder*)(*it))->callback((am_dvr_recorder_event)what,(void*)arg1);
     } else {
         ((JDvrRecorder*)(*it))->callback((am_dvr_recorder_event)what,nullptr);
     }
