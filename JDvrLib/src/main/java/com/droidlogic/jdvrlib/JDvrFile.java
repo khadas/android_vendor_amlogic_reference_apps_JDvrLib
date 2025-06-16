@@ -1064,7 +1064,7 @@ public class JDvrFile {
             Log.w(TAG,"Cannot repair recording, for "+dir.getAbsolutePath()+" doesn't exist.");
             return false;
         }
-        final File[] files = dir.listFiles((file, s) -> (file.getAbsolutePath()+"/"+s).matches(pathPrefix+"-\\d+\\.idx"));
+        final File[] files = dir.listFiles(file -> (file.getAbsolutePath().matches(pathPrefix+"-\\d+\\.idx") && file.isFile() && file.length()>0));
         if (files == null || files.length == 0) {
             Log.w(TAG,"Cannot repair recording "+pathPrefix+", for there is not any associated .idx files");
             return false;
