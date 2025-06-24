@@ -437,7 +437,6 @@ class JDvrSegment {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
         }
         if (bytesRead == -1) {
-            mLastReadOffset = mAsyncFileChannel.size();
             return -1;
         }
         final int ret = bytesRead/188*188;
