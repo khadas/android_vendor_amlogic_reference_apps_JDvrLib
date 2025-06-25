@@ -253,6 +253,10 @@ class JDvrSegment {
                     mIndexStream = new RandomAccessFile(mIndexFile, ((mMode == 0) ? "rw" : "r"));
                     if (mMode == 0) {
                         mIndexStream.setLength(0);
+                    } else if (mMode == 1) {
+                        if (mIndexStream.length() == 0 && id() == 0) {
+                            throw new FileNotFoundException("First segment's index is invalid");
+                        }
                     }
                 }
                 if (!mTsFile.exists() || !mIndexFile.exists()) {

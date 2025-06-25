@@ -205,8 +205,11 @@ public class JDvrFile {
                     JDvrSegment segment = new JDvrSegment(mPathPrefix, segment_id, (mType == 2 ? 1 : 0), 0);
                     segment.setStartTime(start_time);
                     segment.setDuration(duration);
+                    Log.i(TAG,"adding seg#"+segment.id()+" in load() for "+(mType<2?"recording":"playback")+"(type:"+mType+") with initial startTime:"+segment.getStartTime()+", duration:"+segment.duration());
+                    if (segment.error() > 0) {
+                        return false;
+                    }
                     mSegments.add(segment);
-                    Log.i(TAG,"add seg#"+segment.id()+" in load() for "+(mType<2?"recording":"playback")+"(type:"+mType+") with initial startTime:"+segment.getStartTime()+", duration:"+segment.duration());
                     if (lastSeg != null) {
                         mFixedDuration += lastSeg.duration();
                         mLastFixedSegmentId = lastSeg.id();
@@ -480,16 +483,16 @@ public class JDvrFile {
      */
     public void close() {
         if (mSegments.size() > 0) {
-            mSegments.forEach(JDvrSegment::close);
-            mSegments.clear();
             if (mType<2) {
                 try {
-                    updateStatFile(true);
-                    updateListFile(true);
+                    updateStatFile(false);
+                    updateListFile(false);
                 } catch (IOException e) {
                     Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
                 }
             }
+            mSegments.forEach(JDvrSegment::close);
+            mSegments.clear();
         }
         try {
             if (mLock.isValid()) {
