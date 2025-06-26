@@ -481,6 +481,7 @@ public class JDvrFile {
     public void close() {
         if (mSegments.size() > 0) {
             mSegments.forEach(JDvrSegment::close);
+            mSegments.clear();
             if (mType<2) {
                 try {
                     updateStatFile(true);
@@ -827,8 +828,8 @@ public class JDvrFile {
                 (mLimitSeconds == Integer.MAX_VALUE ? 0 : Math.abs(mLimitSeconds)),
                 drmPart);
         try (RandomAccessFile statStream = new RandomAccessFile(mStatPath, sync_mode ? "rws" : "rw")) {
-            statStream.setLength(0);
             statStream.write(lines.getBytes(), 0, lines.length());
+            statStream.setLength(lines.length());
         }
         return true;
     }
@@ -838,8 +839,8 @@ public class JDvrFile {
         if (len > 0) {
             mListContentFromRecorder = mFixedListContent + mSegments.get(len-1).toString();
             try (RandomAccessFile listStream = new RandomAccessFile(mListPath, sync_mode ? "rws" : "rw")) {
-                listStream.setLength(0);
                 listStream.write(mListContentFromRecorder.getBytes(), 0, mListContentFromRecorder.length());
+                listStream.setLength(mListContentFromRecorder.length());
             }
         }
         return true;

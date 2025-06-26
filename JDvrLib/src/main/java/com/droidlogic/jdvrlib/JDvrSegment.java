@@ -490,12 +490,14 @@ class JDvrSegment {
             return;
         }
         try {
+            Log.d(TAG,"closing seg#"+id());
             if (mTsStream != null) {
                 mTsStream.close();
                 mTsStream = null;
             }
             if (mAsyncFileChannel != null) {
                 mAsyncFileChannel.close();
+                mAsyncFileChannel = null;
             }
             if (mIndexStream != null) {
                 mIndexStream.close();
