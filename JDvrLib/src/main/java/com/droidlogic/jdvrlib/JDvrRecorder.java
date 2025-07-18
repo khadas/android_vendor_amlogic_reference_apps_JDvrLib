@@ -495,11 +495,12 @@ public class JDvrRecorder implements JDvrMessage {
                 mSession.mControllerToStart = false;
             }
         }
-        if (mSession.mControllerToExit) {
+        if (mSession.mControllerToExit || mSession.mFatalIOError) {
             mRecordingThread.quitSafely();
             JDvrMessageServiceLocator.unregisterService(TAG+","+mJDvrFile.getPathPrefix());
             mJDvrFile = null;
             mSession.mControllerToExit = false;
+            mSession.mFatalIOError = false;
         }
     }
     private void handlingStartingState() {
@@ -526,17 +527,6 @@ public class JDvrRecorder implements JDvrMessage {
     private void handlingStartedState() {
         final long curTs = SystemClock.elapsedRealtime();
         if (mSession.mControllerToExit) {
-            mFilters.forEach((pid,filter) -> {
-                try {
-                    Log.d(TAG,"calling Filter.stop() for pid "+pid+" at "+JDvrCommon.getCallerInfo(3));
-                    if (filter.stop() != Tuner.RESULT_SUCCESS) {
-                        Log.e(TAG, "Filter.stop() on PID " + pid + " fails.");
-                    }
-                } catch (IllegalStateException e) {
-                    Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-                    e.printStackTrace();
-                }
-            });
             mSession.mIsStopping = true;
             return;
         }
@@ -569,9 +559,19 @@ public class JDvrRecorder implements JDvrMessage {
                 }
                 mSession.mIsStarting = false;
             }
-            for (Map.Entry<Integer, Filter> entry : mFilters.entrySet()) {
-                entry.getValue().close();
-            }
+            mFilters.forEach((pid,filter) -> {
+                try {
+                    Log.d(TAG,"calling Filter.stop() for pid "+pid+" at "+JDvrCommon.getCallerInfo(3));
+                    if (filter.stop() != Tuner.RESULT_SUCCESS) {
+                        Log.e(TAG, "Filter.stop() on PID " + pid + " fails.");
+                    }
+                } catch (IllegalStateException e) {
+                    Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+                    e.printStackTrace();
+                }
+                Log.d(TAG,"calling Filter.close() for pid "+pid+" at "+JDvrCommon.getCallerInfo(3));
+                filter.close();
+            });
             mFilters.clear();
             try {
                 Log.d(TAG,"calling DvrRecorder.close() at "+JDvrCommon.getCallerInfo(3));
@@ -581,7 +581,6 @@ public class JDvrRecorder implements JDvrMessage {
                 e.printStackTrace();
             }
             mSession.mHaveStopped = true;
-            mSession.mFatalIOError = false;
             // Here it resets the timestamp in order to speed up STREAM_OFF
             mSession.mTimestampOfLastDataReception = 0;
             mSession.mStreamOn = null;
