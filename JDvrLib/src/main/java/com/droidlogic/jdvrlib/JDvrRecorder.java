@@ -78,13 +78,13 @@ public class JDvrRecorder implements JDvrMessage {
         // true: if there is not an ongoing recording,
         // false: if there is an ongoing recording.
         private boolean mHaveStopped = true;
-        // ture: if controller requests to start recording,
+        // true: if controller requests to start recording,
         // false: JDvrRecorder has handled the request or has no 'TO_START' request to handle
         private boolean mControllerToStart = false;
-        // ture: if controller requests to stop recording,
+        // true: if controller requests to stop recording,
         // false: JDvrRecorder has handled the request or has no 'TO_EXIT' request to handle
         private boolean mControllerToExit = false;
-        // ture: if controller requests to pause recording and the paused recording hasn't been
+        // true: if controller requests to pause recording and the paused recording hasn't been
         //       resumed by controller,
         // false: otherwise.
         private boolean mControllerToPause = false;
