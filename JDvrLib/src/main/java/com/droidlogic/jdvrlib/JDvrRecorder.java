@@ -448,7 +448,10 @@ public class JDvrRecorder implements JDvrMessage {
             } else if (mSession.mState == JDvrRecordingSession.STARTED_STATE) {
                 msg.what = JDvrRecorderEvent.NOTIFY_STARTED_STATE;
             } else if (mSession.mState == JDvrRecordingSession.STOPPING_STATE) {
+                final boolean cond4 = mSession.mFatalIOError;
+                final boolean cond5 = mSession.mControllerToExit;
                 msg.what = JDvrRecorderEvent.NOTIFY_STOPPING_STATE;
+                msg.arg1 = (cond5 ? 1 : 0) + (cond4 ? 2 : 0);
             } else if (mSession.mState == JDvrRecordingSession.PAUSED_STATE) {
                 msg.what = JDvrRecorderEvent.NOTIFY_PAUSED_STATE;
             } else {
