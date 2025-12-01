@@ -839,22 +839,12 @@ class JDvrSegment {
             }
         }
         if (iframe_only) {
-            final JDvrSegmentTimeOffsetIndex firstIframe = mTimeOffsetIndexArray.stream().filter(idx -> idx.iframe_size>0).findFirst().orElse(null);
-            if (firstIframe != null) {
-                if (time <= firstIframe.time) {
-                    for (int j = 0; j < Math.min(len, 7); j++) {
-                        if (mTimeOffsetIndexArray.get(j).iframe_size > 0) {
-                            return j;
-                        }
-                    }
+            for (int j = i; j < len; j++) {
+                if (mTimeOffsetIndexArray.get(j).iframe_size > 0) {
+                    return j;
                 }
-                for (int j=i; j>Math.max(i-7,0); j--) {
-                    if (mTimeOffsetIndexArray.get(j).iframe_size > 0) {
-                        return j;
-                    }
-                }
-                return null;
             }
+            return null;
         }
         return i;
     }
