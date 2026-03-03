@@ -161,7 +161,14 @@ public class JDvrFile {
             if (!statFile.exists() || statFile.length() == 0) {
                 repairFiles(path_prefix);
             }
-            if (!(load() || load() || load())) {
+            boolean success = false;
+            for (int i = 0; i < 3; i++) {
+                if (load()) {
+                    success = true;
+                    break;
+                }
+            }
+            if (!success) {
                 Log.d(TAG,"unlock(100-200) for playback");
                 mLock.release();
                 throw new RuntimeException("Fails to load recording files");
