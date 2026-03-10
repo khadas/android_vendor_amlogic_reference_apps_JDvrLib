@@ -6,6 +6,7 @@ import static com.droidlogic.jdvrlib.JDvrCommon.JDvrStreamType.STREAM_TYPE_OTHER
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.Message;
 import android.os.SystemClock;
 import android.util.Log;
@@ -130,11 +131,9 @@ public class JDvrPlayer implements JDvrMessage {
     private final ASPlayer mASPlayer;
     private JDvrFile mJDvrFile;
     private final JDvrPlayerSettings mSettings;
-    private final Executor mListenerExecutor;
     private final OnJDvrPlayerEventListener mListener;
     private final HandlerThread mPlaybackThread = new HandlerThread("JDvrPlayer task");
     private final Handler mPlaybackHandler;
-    private final Object mOnJDvrPlayerEventLock = new Object();
     private InputBuffer mPendingInputBuffer;
     private boolean mBufferSelfEncrypted = false;
     private long mLastTrickModeTimestamp = 0L;
@@ -283,11 +282,11 @@ public class JDvrPlayer implements JDvrMessage {
         }
     };
     private void onJDvrPlayerEvent(final Message msg) {
-        if (mListenerExecutor != null && mListener != null) {
-            mListenerExecutor.execute(() -> {
-                synchronized (mOnJDvrPlayerEventLock) {
-                    mListener.onJDvrPlayerEvent(msg);
-                }
+        if (Looper.myLooper() == mPlaybackHandler.getLooper()) {
+            mListener.onJDvrPlayerEvent(msg);
+        } else {
+            mPlaybackHandler.post(() -> {
+                mListener.onJDvrPlayerEvent(msg);
             });
         }
     }
@@ -383,7 +382,6 @@ public class JDvrPlayer implements JDvrMessage {
         mASPlayer = asplayer;
         mJDvrFile = file;
         mSettings = (settings == null) ? JDvrPlayerSettings.builder().build() : settings;
-        mListenerExecutor = ((executor != null) ? executor : mPlayerExecutor);
         mListener = ((listener != null) ? listener : new JNIJDvrPlayerListener(this));
         Log.d(TAG,"calling ASPlayer.addPlaybackListener at "+JDvrCommon.getCallerInfo(3));
         mASPlayer.addPlaybackListener(mTsPlaybackListener);
@@ -743,7 +741,6 @@ public class JDvrPlayer implements JDvrMessage {
         final boolean cond13 = mSession.mFatalIOError;
         final boolean cond14 = !mSession.mIsTimeshift;
         final boolean cond15 = (curTs - mSession.mTimestampOfDataComing <= 3000) && mSession.mReachedEOF;
-        final boolean cond16 = (mEndTime != 0 && cond4 && mSession.mRecordingIsUpdatedLately && mEndTime-mSession.mTargetSeekPos*1000 < 2000);
         mSession.mIsStarting = false;
         mSession.mControllerToStart = false;
         if (cond1 && cond9 && cond14) { // To STOPPING
@@ -781,16 +778,13 @@ public class JDvrPlayer implements JDvrMessage {
             }
             speedTransition();
         }
-        if (cond16) {
-            if (mBufferingLogTime != curTs/1000) {
-                Log.w(TAG, "Delay seek. Buffering ...");
-                mBufferingLogTime = curTs/1000;
-            }
-        } else if (cond4) { // To seek
+        if (cond4) { // To seek
+            mJDvrFile.seek(mSession.mTargetSeekPos*1000, false);
+            notifyProgress();
+            mSession.mTimestampOfLastProgressNotify = curTs;
             Log.d(TAG,"calling ASPlayer.flushDvr/flush at "+JDvrCommon.getCallerInfo(3));
             mASPlayer.flushDvr();
             mASPlayer.flush();
-            mJDvrFile.seek(mSession.mTargetSeekPos*1000, false);
             mPendingInputBuffer = null;
             mSession.mTargetSeekPos = null;
             mPlaybackHandler.removeCallbacks(mPtsRunnable);
@@ -1122,8 +1116,10 @@ public class JDvrPlayer implements JDvrMessage {
     }
     private boolean innerSeek(int seconds) {
         Log.d(TAG,"JDvrPlayer.innerSeek to "+seconds+"s");
-        mPlaybackHandler.sendMessage(
-                mPlaybackHandler.obtainMessage(JDvrPlaybackStatus.CONTROLLER_STATUS_TO_SEEK,seconds));
+        mPlaybackHandler.postAtFrontOfQueue(() -> {
+            mSession.mTargetSeekPos = seconds;
+            mStateMachineRunnable.run();
+        });
         return true;
     }
     private void notifyProgress() {
