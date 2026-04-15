@@ -841,7 +841,6 @@ public class JDvrRecorder implements JDvrMessage {
         }
         mRecordingThread.start();
         mRecordingHandler = new Handler(mRecordingThread.getLooper(), mRecordingCallback);
-        mRecordingHandler.post(mStateMachineRunnable);
         mServiceKey = TAG+","+mJDvrFile.getPathPrefix();
         JDvrMessageServiceLocator.registerService(mServiceKey,this);
         if (mSettings.dvrEncrypting && mSettings.dvrEncMode == 3) {
@@ -851,6 +850,7 @@ public class JDvrRecorder implements JDvrMessage {
                 Log.e(TAG, "Failed to create JDvrCipher, e:" + e);
             }
         }
+        mRecordingHandler.post(mStateMachineRunnable);
     }
     /**
      * Add a stream to be recorded.
