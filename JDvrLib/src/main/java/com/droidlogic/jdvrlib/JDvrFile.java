@@ -12,6 +12,7 @@ import java.io.StringReader;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -64,7 +65,10 @@ public class JDvrFile {
     private int mSegmentIdBeingRead = 0;
     private int mLastFixedSegmentId = -1;
     private String mCurrCASMetaData = "";
-    private String mPrevCASMetaData = "";
+    private final ArrayList<String> mRecentCASMetaDataLines = new ArrayList<>();
+    private final int[] mCASMetaDataLineLengths = new int[3];
+    private long mCASAreaEndOffset = 0;
+    private boolean mStatHeaderLoaded = false;
     private String mFixedListContent = "";
     private long mFixedDuration = 0;
     private long mFixedSize = 0;
@@ -663,21 +667,18 @@ public class JDvrFile {
             final boolean cond2 = mPidHasChanged;
             if (cond1 || cond2) {
                 final String streamStr = mCurrentRecordingStreams.stream().map(Object::toString).collect(Collectors.joining(","));
-                final String cas_part = (mCurrCASMetaData.length()>0) ? ", \"cas_metadata\":\""+mCurrCASMetaData+"\"" : "";
                 final String line = String.format(Locale.US,
-                        "{\"time\":%d, \"time_offset_from_origin\":%d, \"id\":%d, \"nb_pids\":%d, \"pids\":[%s]%s}\n",
-                        timeOffsetOfSegment,timeOffsetFromOrigin,currSegment.id(),mCurrentRecordingStreams.size(),streamStr,cas_part);
+                        "{\"time\":%d, \"time_offset_from_origin\":%d, \"id\":%d, \"nb_pids\":%d, \"pids\":[%s]}\n",
+                        timeOffsetOfSegment,timeOffsetFromOrigin,currSegment.id(),mCurrentRecordingStreams.size(),streamStr);
                 currSegment.writeIndex(line.getBytes(),line.length());
                 mPidHasChanged = false;
             }
             final boolean cond3 = (newSize <= mLimitSize);
             final boolean cond4 = (curTs - mTimestampOfLastWriteIndex >= mMinIndexInterval);
             if (cond1 || (cond3 && (is_iframe || cond4))) {
-                final String cas_part = (!mCurrCASMetaData.equals(mPrevCASMetaData)) ? ", \"cas_metadata\":\""+mCurrCASMetaData+"\"" : "";
-                final String line = String.format(Locale.US,"{\"time\":%d, \"offset\":%d, \"pts\":%d, \"iframe_size\":%d%s}\n",
-                        timeOffsetOfSegment,currSegment.size(),pts,(is_iframe?size:0),cas_part);
+                final String line = String.format(Locale.US,"{\"time\":%d, \"offset\":%d, \"pts\":%d, \"iframe_size\":%d}\n",
+                        timeOffsetOfSegment,currSegment.size(),pts,(is_iframe?size:0));
                 currSegment.writeIndex(line.getBytes(), line.length());
-                mPrevCASMetaData = mCurrCASMetaData;
                 mTimestampOfLastWriteIndex = curTs;
                 mAccumulatedDuration = 0;
                 updateStatFile(false);
@@ -827,19 +828,50 @@ public class JDvrFile {
         return segment.getIFrameSizeOf(timeOffset);
     }
     private boolean updateStatFile(boolean sync_mode) throws IOException {
-        if (mType == 2) { throw new RuntimeException("Cannot do this under Playback situation"); }
+        loadStatHeader();
         final long total_size = size();
         final String drmPart = mEncrypted ? ((mEncMode == 1) ? String.format(Locale.US,", \"encrypted\":true, \"enc_mode\":%d, \"block_size\":%d",mEncMode,mBlockSize)
                 : String.format(Locale.US,", \"encrypted\":true, \"enc_mode\":%d",mEncMode)) : "";
-        final String lines = String.format(Locale.US,
+        final String statLine = String.format(Locale.US,
                 "{\"size\":%d, \"duration\":%d, \"packets\":%d, \"first_segment_id\":%d, \"last_segment_id\":%d, \"limit_size\":%d, \"limit_duration\":%d%s}\n",
                 total_size,duration(),total_size/188, getFirstSegmentId(), getLastSegmentId(),
                 (mLimitSize == Long.MAX_VALUE ? 0 : Math.abs(mLimitSize)),
                 (mLimitSeconds == Integer.MAX_VALUE ? 0 : Math.abs(mLimitSeconds)),
                 drmPart);
+        final byte[] statBytes = statLine.getBytes(StandardCharsets.UTF_8);
+        boolean headerChanged = false;
+        if (mCurrCASMetaData.length() > 0) {
+            final String latestCASMetaDataLine = buildCASMetaDataLine(mCurrCASMetaData);
+            mCurrCASMetaData = "";
+            if (latestCASMetaDataLine.length() > 0) {
+                final int existingLine = mRecentCASMetaDataLines.indexOf(latestCASMetaDataLine) + 1;
+                if (existingLine > 0) {
+                    Log.d(TAG, "Ignore duplicated CAS metadata, line:" + existingLine + ", total metadata lines:" + mRecentCASMetaDataLines.size() + ", mCASAreaEndOffset:" + mCASAreaEndOffset);
+                } else {
+                    mRecentCASMetaDataLines.add(0, latestCASMetaDataLine);
+                    while (mRecentCASMetaDataLines.size() > 3) {
+                        mRecentCASMetaDataLines.remove(mRecentCASMetaDataLines.size() - 1);
+                    }
+                    updateCASMetaDataLineLengths();
+                    Log.d(TAG, "Added CAS metadata to stat file, line:1, total metadata lines:" + mRecentCASMetaDataLines.size() + ", mCASAreaEndOffset:" + mCASAreaEndOffset);
+                    headerChanged = true;
+                }
+            }
+        }
         try (RandomAccessFile statStream = new RandomAccessFile(mStatPath, sync_mode ? "rws" : "rw")) {
-            statStream.write(lines.getBytes(), 0, lines.length());
-            statStream.setLength(lines.length());
+            if (headerChanged) {
+                final StringBuilder headerBuilder = new StringBuilder();
+                mRecentCASMetaDataLines.forEach(headerBuilder::append);
+                final byte[] headerBytes = headerBuilder.toString().getBytes(StandardCharsets.UTF_8);
+                statStream.setLength(0);
+                statStream.write(headerBytes, 0, headerBytes.length);
+                statStream.write(statBytes, 0, statBytes.length);
+                statStream.setLength(headerBytes.length + statBytes.length);
+            } else {
+                statStream.seek(mCASAreaEndOffset);
+                statStream.write(statBytes, 0, statBytes.length);
+                statStream.setLength(mCASAreaEndOffset + statBytes.length);
+            }
         }
         return true;
     }
@@ -902,9 +934,36 @@ public class JDvrFile {
         }
     }
     public void updateCASMetaData(String message) {
+        Log.d(TAG,"updateCASMetaData msg len:"+message.length());
         if (message.length() > 0) {
             mCurrCASMetaData = message;
+            if (mType == 2) { // Update the stat file immediately in the case of playback
+                try {
+                    updateStatFile(false);
+                } catch (IOException e) {
+                    Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
+                }
+            }
         }
+    }
+    public String getGlobalCASMetaData() {
+        if (mType < 2) { throw new RuntimeException("Cannot do this under Recording situation"); }
+        try (BufferedReader reader = Files.newBufferedReader(Paths.get(mStatPath), StandardCharsets.UTF_8)) {
+            for (int i = 0; i < 3; i++) {
+                final String line = reader.readLine();
+                final boolean valid = isValidCASMetaDataLine(line);
+                Log.d(TAG, "getGlobalCASMetaData line:" + (i + 1) + ", valid:" + valid + ", content:" + String.valueOf(line));
+                if (valid) {
+                    final String metadata = extractCASMetaDataFromLine(line);
+                    if (metadata != null) {
+                        return metadata;
+                    }
+                }
+            }
+        } catch (IOException e) {
+            Log.e(TAG, "Exception at " + JDvrCommon.getCallerInfo(3) + ": " + e);
+        }
+        return null;
     }
     public String getCASMetaDataOf(long timeOffsetFromOrigin) {
         if (mType < 2) { throw new RuntimeException("Cannot do this under Recording situation"); }
@@ -928,6 +987,90 @@ public class JDvrFile {
     }
 
     // Private functions
+    private void loadStatHeader() throws IOException {
+        if (mStatHeaderLoaded) {
+            return;
+        }
+        mRecentCASMetaDataLines.clear();
+        Arrays.fill(mCASMetaDataLineLengths, 0);
+        mCASAreaEndOffset = 0;
+        final File statFile = new File(mStatPath);
+        if (!statFile.exists() || statFile.length() == 0) {
+            mStatHeaderLoaded = true;
+            return;
+        }
+        try (BufferedReader reader = Files.newBufferedReader(Paths.get(mStatPath), StandardCharsets.UTF_8)) {
+            for (int i = 0; i < 3; i++) {
+                final String line = reader.readLine();
+                if (!isCASMetaDataLine(line)) {
+                    break;
+                }
+                mRecentCASMetaDataLines.add(line + "\n");
+            }
+        }
+        updateCASMetaDataLineLengths();
+        mStatHeaderLoaded = true;
+    }
+    private void updateCASMetaDataLineLengths() {
+        Arrays.fill(mCASMetaDataLineLengths, 0);
+        mCASAreaEndOffset = 0;
+        for (int i = 0; i < mRecentCASMetaDataLines.size() && i < mCASMetaDataLineLengths.length; i++) {
+            mCASMetaDataLineLengths[i] = mRecentCASMetaDataLines.get(i).getBytes(StandardCharsets.UTF_8).length;
+            mCASAreaEndOffset += mCASMetaDataLineLengths[i];
+        }
+    }
+    private boolean isCASMetaDataLine(String line) {
+        return line != null && line.startsWith("{\"cas_metadata\":");
+    }
+    private boolean isValidCASMetaDataLine(String line) {
+        if (line == null || line.length() == 0) {
+            return false;
+        }
+        boolean hasCASMetaData = false;
+        try {
+            JsonReader reader = new JsonReader(new StringReader(line));
+            reader.beginObject();
+            while (reader.hasNext()) {
+                final String name = reader.nextName();
+                if ("cas_metadata".equals(name)) {
+                    hasCASMetaData = true;
+                }
+                reader.skipValue();
+            }
+            reader.endObject();
+            return hasCASMetaData;
+        } catch (IOException | IllegalStateException e) {
+            return false;
+        }
+    }
+    private String extractCASMetaDataFromLine(String line) {
+        if (line == null || line.length() == 0) {
+            return null;
+        }
+        try {
+            JsonReader reader = new JsonReader(new StringReader(line));
+            reader.beginObject();
+            while (reader.hasNext()) {
+                final String name = reader.nextName();
+                if ("cas_metadata".equals(name)) {
+                    final String value = reader.nextString();
+                    reader.endObject();
+                    return value;
+                }
+                reader.skipValue();
+            }
+            reader.endObject();
+        } catch (IOException | IllegalStateException e) {
+            Log.e(TAG, "Failed to parse cas_metadata from stat line: " + e);
+        }
+        return null;
+    }
+    private String buildCASMetaDataLine(String metadata) {
+        if (metadata == null || metadata.length() == 0) {
+            return "";
+        }
+        return String.format(Locale.US, "{\"cas_metadata\":\"%s\"}\n", metadata);
+    }
     private static int removeAssociatedFiles(String pathPrefix) {
         Log.d(TAG,"Removing files "+pathPrefix+"*");
         String[] lines;
@@ -1018,7 +1161,13 @@ public class JDvrFile {
             if (lines.length == 0) {
                 return null;
             }
-            JsonReader reader = new JsonReader(new StringReader(lines[0]));
+            final String statLine = Arrays.stream(lines)
+                    .filter(line -> line.contains("\"size\"") && line.contains("\"duration\""))
+                    .findFirst().orElse(null);
+            if (statLine == null) {
+                return null;
+            }
+            JsonReader reader = new JsonReader(new StringReader(statLine));
             info.limit_size = Long.MAX_VALUE;
             info.limit_duration = Integer.MAX_VALUE;
             reader.beginObject();

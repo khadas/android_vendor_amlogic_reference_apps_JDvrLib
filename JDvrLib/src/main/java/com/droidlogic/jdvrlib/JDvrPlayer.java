@@ -89,6 +89,7 @@ public class JDvrPlayer implements JDvrMessage {
         public final static int DTVKIT_STATUS_PMT_ACQUIRED = 0x210;
         public final static int CAS_STATUS_READY = 0x211;
         public final static int RECORDER_STATUS_FILE_MODIFIED = 0x212;
+        public final static int CAS_STATUS_METADATA_UPDATE = 0x213;
     }
     public static class JDvrPlaybackProgress {
         public int sessionNumber;
@@ -178,6 +179,18 @@ public class JDvrPlayer implements JDvrMessage {
         } else if (message.what == JDvrPlaybackStatus.DTVKIT_STATUS_PMT_ACQUIRED) {
             mSession.mDTVKitPMTAcquired = true;
             Log.d(TAG,"DTVKIT_STATUS_PMT_ACQUIRED is received");
+        } else if (message.what == JDvrPlaybackStatus.CAS_STATUS_METADATA_UPDATE) {
+            String str = message.obj.toString();
+            Log.d(TAG,"CAS_STATUS_METADATA_UPDATE is received, meta str:"+str);
+            mCounterpartJDvrRecorder = JDvrMessageServiceLocator.getCounterpart(mServiceKey);
+            if (mCounterpartJDvrRecorder != null) { // timeshift
+                Log.d(TAG,"forward PVR_METADATA to JDvrRecorder");
+                Message msg = Message.obtain(message);
+                msg.what = JDvrRecorder.JDvrRecordingStatus.CAS_STATUS_PVR_METADATA;
+                mCounterpartJDvrRecorder.sendMessage(msg);
+            } else { // normal playback
+                mJDvrFile.updateCASMetaData(str);
+            }
         } else if (message.what == JDvrPlaybackStatus.CAS_STATUS_READY) {
             mSession.mCASReady = true;
             Log.d(TAG,"CAS_STATUS_READY is received");
@@ -1157,7 +1170,7 @@ public class JDvrPlayer implements JDvrMessage {
             Log.w(TAG,"Failed to get playing time, so skip notifying progress this time");
             return;
         }
-        final String metadata = mJDvrFile.getCASMetaDataOf(playingTime);
+        final String metadata = mJDvrFile.getGlobalCASMetaData();
         if (metadata != null && (mLastNotifiedCASMsg == null || !metadata.equals(mLastNotifiedCASMsg.obj))) {
             Message msg = new Message();
             msg.what = JDvrPlayerEvent.NOTIFY_CAS_METADATA;

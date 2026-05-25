@@ -795,7 +795,7 @@ bool JDvrRecorder::sendMessage(uint16_t msg, uint64_t param1, uint64_t param2)
     jobject jMessage = env->NewObject(gMessageCls,gMessageCtx.constructorMID);
     env->SetIntField(jMessage,gMessageCtx.whatField,(jint)msg);
     jboolean result = JNI_FALSE;
-    if (msg == 0x110) {
+    if (msg == 0x110) { // CAS_STATUS_PVR_METADATA
         env->SetIntField(jMessage,gMessageCtx.arg1Field,(jint)0);
         env->SetIntField(jMessage,gMessageCtx.arg2Field,(jint)param2);
         env->SetObjectField(jMessage,gMessageCtx.objField,env->NewStringUTF((char*)param1));
@@ -985,11 +985,11 @@ bool JDvrPlayer::sendMessage(uint16_t msg, uint64_t param1, uint64_t param2)
     jobject jMessage = env->NewObject(gMessageCls,gMessageCtx.constructorMID);
     env->SetIntField(jMessage,gMessageCtx.whatField,(jint)msg);
     jboolean result = JNI_FALSE;
-    //if (msg == 0x110) {
-    //    env->SetIntField(jMessage,gMessageCtx.arg1Field,(jint)0);
-    //    env->SetIntField(jMessage,gMessageCtx.arg2Field,(jint)param2);
-    //    env->SetObjectField(jMessage,gMessageCtx.objField,env->NewStringUTF((char*)param1));
-    //}
+    if (msg == 0x213) { // CAS_STATUS_METADATA_UPDATE
+        env->SetIntField(jMessage,gMessageCtx.arg1Field,(jint)0);
+        env->SetIntField(jMessage,gMessageCtx.arg2Field,(jint)param2);
+        env->SetObjectField(jMessage,gMessageCtx.objField,env->NewStringUTF((char*)param1));
+    }
     result = env->CallBooleanMethod(mJavaJDvrPlayer, gJDvrPlayerCtx.sendMessageMID, jMessage);
     env->DeleteLocalRef(jMessage);
     Loader::detachJNIEnv(attachedJni);
