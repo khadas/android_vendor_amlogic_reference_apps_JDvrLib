@@ -432,13 +432,20 @@ class JDvrSegment {
                 Thread.sleep(3);    // for avoiding busy loop
             } catch (InterruptedException e) {
                 Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+                Thread.currentThread().interrupt();
+                break;
             }
         }
         int bytesRead = 0;
         try {
             bytesRead = operation.get();
-        } catch (InterruptedException | ExecutionException e) {
+        } catch (InterruptedException e) {
             Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+            Thread.currentThread().interrupt();
+            throw new IOException("Read interrupted", e);
+        } catch (ExecutionException e) {
+            Log.e(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
+            throw new IOException("Read failed", e.getCause());
         }
         if (bytesRead == -1) {
             return -1;
