@@ -28,7 +28,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -447,7 +446,14 @@ public class JDvrRecorder implements JDvrMessage {
                 msg.what = JDvrRecorderEvent.NOTIFY_STARTING_STATE;
             } else if (mSession.mState == JDvrRecordingSession.STARTED_STATE) {
                 msg.what = JDvrRecorderEvent.NOTIFY_STARTED_STATE;
+                JDvrCleanupThread.getInstance().notifyRecordingStarted(
+                        mJDvrFile.getPathPrefix(),
+                        mJDvrFile.isTimeshift()
+                                ? JDvrCleanupThread.RECORD_TYPE_TIMESHIFT
+                                : JDvrCleanupThread.RECORD_TYPE_NORMAL);
             } else if (mSession.mState == JDvrRecordingSession.STOPPING_STATE) {
+                JDvrCleanupThread.getInstance().notifyRecordingStopped(
+                        mJDvrFile.getPathPrefix());
                 final boolean cond4 = mSession.mFatalIOError;
                 final boolean cond5 = mSession.mControllerToExit;
                 msg.what = JDvrRecorderEvent.NOTIFY_STOPPING_STATE;
@@ -833,6 +839,16 @@ public class JDvrRecorder implements JDvrMessage {
         Log.d(TAG,"JDvrLibAPI JDvrRecorder.ctor "+file.getPathPrefix());
         mTuner = tuner;
         mJDvrFile = file;
+        JDvrCleanupThread cleanup = JDvrCleanupThread.getInstance();
+        cleanup.start();
+        String pathPrefix = file.getPathPrefix();
+        int sep1 = pathPrefix.lastIndexOf('/');
+        if (sep1 > 0) {
+            int sep2 = pathPrefix.substring(0, sep1).lastIndexOf('/');
+            if (sep2 > 0) {
+                cleanup.setBaseRecordingsDir(pathPrefix.substring(0, sep2));
+            }
+        }
         mSettings = (settings == null) ? new JDvrRecorderSettings() : settings;
         mJDvrFile.configDrm(settings.dvrEncrypting,settings.dvrEncMode,settings.dvrBlockSize);
         synchronized (mOnJDvrRecorderEventLock) {

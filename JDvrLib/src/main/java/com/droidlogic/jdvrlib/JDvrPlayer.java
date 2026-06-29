@@ -137,6 +137,7 @@ public class JDvrPlayer implements JDvrMessage {
     private final Handler mPlaybackHandler;
     private InputBuffer mPendingInputBuffer;
     private boolean mBufferSelfEncrypted = false;
+    private boolean mIsPlaybackNotified = false;
     private long mLastTrickModeTimestamp = 0L;
     private long mLastTrickModeTimeOffset = 0L;
     private final ArrayList<Pair<Long,Long>> mLastModifiedRecords = new ArrayList<>();
@@ -394,6 +395,8 @@ public class JDvrPlayer implements JDvrMessage {
         Log.d(TAG,"JDvrLibAPI JDvrPlayer.ctor "+file.getPathPrefix());
         mASPlayer = asplayer;
         mJDvrFile = file;
+        // Ensure cleanup thread is alive for playback session tracking
+        JDvrCleanupThread.getInstance().start();
         mSettings = (settings == null) ? JDvrPlayerSettings.builder().build() : settings;
         mListener = ((listener != null) ? listener : new JNIJDvrPlayerListener(this));
         Log.d(TAG,"calling ASPlayer.addPlaybackListener at "+JDvrCommon.getCallerInfo(3));
@@ -636,12 +639,23 @@ public class JDvrPlayer implements JDvrMessage {
                 msg.what = JDvrPlayerEvent.NOTIFY_INITIAL_STATE;
             } else if (mSession.mState == JDvrPlaybackSession.STARTING_STATE) {
                 msg.what = JDvrPlayerEvent.NOTIFY_STARTING_STATE;
+                mIsPlaybackNotified = false;
             } else if (mSession.mState == JDvrPlaybackSession.SMOOTH_PLAYING_STATE) {
                 msg.what = JDvrPlayerEvent.NOTIFY_SMOOTH_PLAYING_STATE;
+                if (!mIsPlaybackNotified) {
+                    mIsPlaybackNotified = true;
+                    JDvrCleanupThread.getInstance().notifyPlaybackStarted(
+                            mJDvrFile.getPathPrefix(),
+                            mSession.mIsTimeshift
+                                    ? JDvrCleanupThread.RECORD_TYPE_TIMESHIFT
+                                    : JDvrCleanupThread.RECORD_TYPE_NORMAL);
+                }
             } else if (mSession.mState == JDvrPlaybackSession.SKIPPING_PLAYING_STATE) {
                 msg.what = JDvrPlayerEvent.NOTIFY_SKIPPING_PLAYING_STATE;
             } else if (mSession.mState == JDvrPlaybackSession.STOPPING_STATE) {
                 msg.what = JDvrPlayerEvent.NOTIFY_STOPPING_STATE;
+                JDvrCleanupThread.getInstance().notifyPlaybackStopped(
+                        mJDvrFile.getPathPrefix());
             } else if (mSession.mState == JDvrPlaybackSession.PAUSED_STATE) {
                 msg.what = JDvrPlayerEvent.NOTIFY_PAUSED_STATE;
             } else {

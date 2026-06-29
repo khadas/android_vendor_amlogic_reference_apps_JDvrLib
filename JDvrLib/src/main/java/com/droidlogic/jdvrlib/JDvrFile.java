@@ -21,8 +21,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -305,6 +303,19 @@ public class JDvrFile {
         final int newID = getLastSegmentId() + 1;
         JDvrSegment segment = new JDvrSegment(mPathPrefix, newID, (mType < 2) ? 0 : 1, 0);
         segment.setLastSegment(true);
+        // Delete orphaned segments newID+1 and newID+2 inside the recording folder
+        int sep = mPathPrefix.lastIndexOf('/');
+        String folderPath = mPathPrefix.substring(0, sep);
+        String shortName  = mPathPrefix.substring(sep + 1);
+        for (int next = 1; next <= 2; next++) {
+            File orphanTs = new File(String.format(Locale.US, "%s/%s-%04d.ts", folderPath, shortName, newID + next));
+            if (orphanTs.isFile()) {
+                orphanTs.delete();
+                File orphanIdx = new File(String.format(Locale.US, "%s/%s-%04d.idx", folderPath, shortName, newID + next));
+                if (orphanIdx.isFile()) orphanIdx.delete();
+                Log.i(TAG, "Deleted orphan seg#" + (newID + next) + " on seg#" + newID + " creation");
+            }
+        }
         if (lastSegment != null) {
             lastSegment.setLastSegment(false);
             mFixedDuration += lastSegment.duration();
@@ -1072,52 +1083,24 @@ public class JDvrFile {
         return String.format(Locale.US, "{\"cas_metadata\":\"%s\"}\n", metadata);
     }
     private static int removeAssociatedFiles(String pathPrefix) {
-        Log.d(TAG,"Removing files "+pathPrefix+"*");
-        String[] lines;
-        try {
-            lines = Files.readAllLines(Paths.get(pathPrefix + ".list")).toArray(new String[0]);
-        } catch (IOException e) {
-            Log.w(TAG, "Exception at "+JDvrCommon.getCallerInfo(3)+": " + e);
-            e.printStackTrace();
-            Log.w(TAG,"Removing files "+pathPrefix+" fails");
-            return -1;
-        }
-        ExecutorService executor = Executors.newFixedThreadPool(10);
-        Arrays.stream(lines).filter(line -> line.length()>0).forEach(line -> {
-            executor.execute(() -> {
-                final int segId = Integer.parseInt(line.split(",")[0]);
-                final String segPrefix = String.format(Locale.US,"%s-%04d",pathPrefix,segId);
-                Log.d(TAG,"removing "+segPrefix+".ts/.idx");
-                File idxFile = new File(segPrefix + ".idx");
-                if (idxFile.isFile()) {
-                    idxFile.delete();
-                }
-                File tsFile = new File(segPrefix + ".ts");
-                if (tsFile.isFile()) {
-                    tsFile.delete();
-                }
-                Log.d(TAG,"removing "+segPrefix+".ts/.idx done");
-            });
-        });
-        executor.execute(() -> {
-            File statFile = new File(pathPrefix + ".stat");
-            if (statFile.isFile()) {
-                Log.d(TAG, "removing "+statFile.getAbsolutePath());
-                statFile.delete();
-                Log.d(TAG, "removing "+statFile.getAbsolutePath()+" done");
+        Log.i(TAG,"Step-1 delete " + pathPrefix);
+        int sep = pathPrefix.lastIndexOf('/');
+        String folderPath = pathPrefix.substring(0, sep);
+        String shortName  = pathPrefix.substring(sep + 1);
+        for (int segId = 0; segId < 3; segId++) {
+            File tsFile = new File(String.format(Locale.US, "%s/%s-%04d.ts", folderPath, shortName, segId));
+            if (tsFile.isFile()) {
+                tsFile.delete();
+                File idxFile = new File(String.format(Locale.US, "%s/%s-%04d.idx", folderPath, shortName, segId));
+                if (idxFile.isFile()) idxFile.delete();
             }
-            File listFile = new File(pathPrefix+".list");
-            if (listFile.isFile()) {
-                Log.d(TAG,"removing "+listFile.getAbsolutePath());
-                listFile.delete();
-                Log.d(TAG, "removing "+listFile.getAbsolutePath()+" done");
-            }
-        });
-        executor.shutdown();
-        while (!executor.isTerminated()) {
-            // Wait for all threads to finish
         }
-        Log.d(TAG,"Removing files "+pathPrefix+"* done");
+        for (String ext : new String[]{".stat", ".list"}) {
+            File f = new File(folderPath, shortName + ext);
+            if (f.isFile()) f.delete();
+        }
+        // Let cleanup thread handle remaining segment files
+        JDvrCleanupThread.getInstance().addRecordingForCleanup(pathPrefix);
         return 0;
     }
     private static boolean createLockIfNotExist(String path) {
