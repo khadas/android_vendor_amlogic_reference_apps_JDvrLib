@@ -468,41 +468,55 @@ public class JDvrCleanupThread {
                 sortedIds.add(ids.get(i));
             }
 
-            // Cases A/B: skip for active recordings (would delete everything).
-            // Case C (orphaned tails): safe even during active recording.
             boolean active = isSessionActive(recName);
 
-            // Special case for "timeshif" folder : if not running, queue all.
-            if (dirName.equals("timeshif") && !active) {
-                enqueueTsFiles(sortedPaths, sortedIds, recName);
-                Log.i(TAG, "SCAN " + recName + " -> ENQUEUE (timeshif folder, not running)  segs="
-                        + sortedIds.get(0) + ".." + sortedIds.get(sortedIds.size()-1));
+            // ── timeshif folder ── if not running, queue all.
+            if (dirName.equals("timeshif")) {
+                if (!active) {
+                    enqueueTsFiles(sortedPaths, sortedIds, recName);
+                    Log.i(TAG, "SCAN " + recName + " -> ENQUEUE (timeshif, not running)  segs="
+                            + sortedIds.get(0) + ".." + sortedIds.get(sortedIds.size()-1));
+                } else {
+                    // Active timeshif: check for orphaned tails (gaps) only
+                    int[] idArr = sortedIds.stream().mapToInt(Integer::intValue).toArray();
+                    ArrayList<int[]> groups = groupContinuous(idArr);
+                    if (groups.size() > 1) {
+                        int offset = groups.get(0).length;
+                        for (int g = 1; g < groups.size(); g++) {
+                            int gLen = groups.get(g).length;
+                            enqueueTsFiles(new ArrayList<>(sortedPaths.subList(offset, offset + gLen)),
+                                    new ArrayList<>(sortedIds.subList(offset, offset + gLen)), recName);
+                            Log.i(TAG, "SCAN " + recName + " -> ENQUEUE orphaned  segs="
+                                    + sortedIds.get(offset) + ".." + sortedIds.get(offset + gLen - 1));
+                            offset += gLen;
+                        }
+                    }
+                }
                 continue;
             }
 
-            if (!statFile.isFile()) {
-                if (active) continue;
-                // Case A: .stat missing → queue everything
-                enqueueTsFiles(sortedPaths, sortedIds, recName);
-                Log.i(TAG, "SCAN " + recName + " -> ENQUEUE (.stat missing)  segs="
-                        + sortedIds.get(0) + ".." + sortedIds.get(sortedIds.size()-1));
-                continue;
-            }
+            // ── Normal recording ──
+            boolean head0 = sortedIds.contains(0);
+            boolean head1 = sortedIds.contains(1);
+            boolean head2 = sortedIds.contains(2);
+            boolean hasStat = statFile.isFile();
+            boolean hasList = new File(dir, recName + ".list").isFile();
+            boolean headMissing = !head0 && !head1 && !head2 && !hasStat && !hasList;
 
-            if (sortedIds.get(0) != 0) {
-                if (active) continue;
-                // Case B: first segment != 0 → partial deletion
-                enqueueTsFiles(sortedPaths, sortedIds, recName);
-                Log.i(TAG, "SCAN " + recName + " -> ENQUEUE (first seg=" + sortedIds.get(0) + ")  segs="
-                        + sortedIds.get(0) + ".." + sortedIds.get(sortedIds.size()-1));
+            if (headMissing) {
+                if (!active) {
+                    enqueueTsFiles(sortedPaths, sortedIds, recName);
+                    Log.i(TAG, "SCAN " + recName + " -> ENQUEUE (head missing, deleted)  segs="
+                            + sortedIds.get(0) + ".." + sortedIds.get(sortedIds.size()-1));
+                }
                 continue;
             }
+            // Head exists -> recording intact.  Check orphaned tails (gaps).
             int[] idArr = sortedIds.stream().mapToInt(Integer::intValue).toArray();
             ArrayList<int[]> groups = groupContinuous(idArr);
             if (groups.size() <= 1) continue;
 
-            // Case C: only enqueue orphaned tails (groups after first gap)
-            int offset = groups.get(0).length;  // skip head group
+            int offset = groups.get(0).length;
             for (int g = 1; g < groups.size(); g++) {
                 int gLen = groups.get(g).length;
                 enqueueTsFiles(new ArrayList<>(sortedPaths.subList(offset, offset + gLen)),
