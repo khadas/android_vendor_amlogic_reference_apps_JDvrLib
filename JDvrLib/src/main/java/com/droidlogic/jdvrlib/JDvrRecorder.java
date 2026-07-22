@@ -116,6 +116,7 @@ public class JDvrRecorder implements JDvrMessage {
         public final static int CAS_STATUS_PVR_METADATA     = 0x110;
         public final static int PLAYER_STATUS_UP            = 0x111;
         public final static int PLAYER_STATUS_DOWN          = 0x112;
+        public final static int STORAGE_STATUS_MEDIA_EJECT  = 0x113;
     }
     public static class JDvrStreamInfo {
         public final int pid;
@@ -318,6 +319,9 @@ public class JDvrRecorder implements JDvrMessage {
         } else if (message.what == JDvrRecordingStatus.PLAYER_STATUS_DOWN) {
             Log.d(TAG,"PLAYER_STATUS_DOWN is received");
             mCounterpartJDvrPlayer = null;
+        } else if (message.what == JDvrRecordingStatus.STORAGE_STATUS_MEDIA_EJECT) {
+            Log.d(TAG,"STORAGE_STATUS_MEDIA_EJECT is received");
+            mSession.mFatalIOError = true;
         }
         mStateMachineRunnable.run();
         return false;
